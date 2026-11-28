@@ -412,6 +412,28 @@ test("location navigation and project info expose only release metadata and fixe
   assert.match(about, /默认保留原 shake 方式/); assert.match(about, /DI 注入为可选实验通道/);
 });
 
+test("About labels stable versions as official without changing the optional experimental DI description", () => {
+  const h = harness();
+  for (const version of ["3.0.0", "3.0.0+build.1"]) {
+    h.renderProjectInfo({ version });
+    assert.equal(h.elements.get("about-version-type").textContent, "正式版");
+    assert.equal(h.elements.get("about-version").textContent, version);
+  }
+  assert.match(h.html, /DI 注入为可选实验通道/);
+  assert.equal(h.currentConfig().sensor_mode, "shake");
+});
+
+test("About distinguishes RC releases and missing version information", () => {
+  const h = harness();
+  for (const version of ["3.0.0-rc.1", "3.0.0-rc.2"]) {
+    h.renderProjectInfo({ version });
+    assert.equal(h.elements.get("about-version-type").textContent, "预发布");
+  }
+  h.renderProjectInfo({});
+  assert.equal(h.elements.get("about-version-type").textContent, "版本信息");
+  assert.equal(h.elements.get("about-version").textContent, "等待后端版本");
+});
+
 test("fictional default roads do not overwrite an explicitly saved local road path", () => {
   const h = harness(); assert.equal(h.currentConfig().road_path, "data/campus-example.geojson");
   h.fillConfig({ ...h.currentConfig(), road_path: "data/private-campus.geojson" });

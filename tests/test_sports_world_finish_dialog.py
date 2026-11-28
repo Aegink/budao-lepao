@@ -104,6 +104,15 @@ class FinishReader:
 
 
 class FinishDialogMatcherTests(unittest.TestCase):
+    def test_pictured_horizontal_sheet_with_privacy_link_and_split_body(self):
+        nodes = [UIElement("提示", bounds=(20, 1100, 100, 1150)),
+                 UIElement("恭喜", bounds=(20, 1200, 100, 1240)),
+                 UIElement("完成上传后的数据我们将会存储，并提供给校方。", bounds=(100, 1200, 900, 1280)),
+                 UIElement("《隐私政策》", bounds=(400, 1450, 680, 1490)),
+                 UIElement("继续跑步", bounds=(100, 1700, 440, 1800)),
+                 UIElement("确定", bounds=(640, 1700, 980, 1800))]
+        self.assertEqual(SportsWorldController._finish_confirmation(RUN, nodes).text, "确定")
+        self.assertFalse(SportsWorldController._success(nodes))
     def test_completed_random_dialog_uses_confirm_and_end_dialog_uses_cancel_slot(self):
         self.assertEqual(SportsWorldController._finish_confirmation(RUN, dialog()).name, "tv_ui_confirm")
         self.assertEqual(SportsWorldController._finish_confirmation(END, dialog("end")).name, "tv_ui_cancel")
@@ -171,6 +180,37 @@ class FinishDialogFlowTests(unittest.TestCase):
         self.assertEqual(reader.actions[3][0], ("input", "tap", "540", "1570"))
         self.assertLess(reader.actions[-1][1] - reader.actions[0][1], controller.PAUSE_PHASE_TIMEOUT_S)
         self.assertEqual([kind for kind, stage in reader.reads if stage == "paused"], [])
+
+    def test_pictured_position_reader_bypasses_busy_dump_and_waits_for_real_exit(self):
+        controller, reader = self.controller(flow=("random",))
+        reader.finish_position_nodes = lambda timeout: [UIElement(n.text, bounds=n.bounds) for n in dialog()]
+        reader.finish_dialog_nodes = Mock(side_effect=AssertionError("No idle wait for the pictured sheet"))
+        self.assertTrue(controller.finish())
+        self.assertEqual(reader.actions[2][0], ("input", "tap", "540", "1450"))
+        self.assertEqual(reader.stage, "result")
+
+    def test_position_and_later_native_reads_share_one_confirmation_tap(self):
+        controller, reader = self.controller(flow=("random",))
+        reader.finish_position_nodes = lambda timeout: [UIElement(n.text, bounds=n.bounds) for n in dialog()]
+        original = reader._bounded_shell
+        def stay_on_same_sheet(*args, timeout):
+            if reader.stage == "random" and args[:2] == ("input", "tap"):
+                reader.actions.append((args, self.clock.now, timeout))
+                return ""
+            return original(*args, timeout=timeout)
+        reader._bounded_shell = stay_on_same_sheet
+        with self.assertRaisesRegex(RuntimeError, "未确认离开") as caught:
+            controller.finish()
+        self.assertNotIsInstance(caught.exception, FinishPendingError)
+        self.assertEqual(len(reader.actions), 3)
+        self.assertIn("不会重复点击", str(caught.exception))
+
+    def test_partial_ocr_context_does_not_hide_a_valid_native_confirmation(self):
+        controller, reader = self.controller(flow=("random",))
+        reader.finish_position_nodes = lambda timeout: [UIElement("确定", bounds=(100, 1400, 980, 1500)),
+                                                         UIElement("继续跑步", bounds=(100, 1520, 980, 1620))]
+        self.assertTrue(controller.finish())
+        self.assertEqual(len(reader.actions), 3)
 
     def test_confirmed_history_exit_without_saved_evidence_is_pending(self):
         controller, reader = self.controller(flow=("random",), saved=False)

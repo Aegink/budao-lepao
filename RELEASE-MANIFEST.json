@@ -35,10 +35,10 @@
     },
     {
       "bat_normalized": false,
-      "git_blob_sha1": "78513f983c2c98e58eeb4cf9f9e9cf467dc6ee65",
+      "git_blob_sha1": "8fa274078fbafa726621cb9d47e468bad2e841c3",
       "path": "CHANGELOG.md",
-      "sha256": "3610f2f4e4b83e070049f986c487ea03859102e5508a39bd0381bef2d9e4f097",
-      "size": 3133
+      "sha256": "fe569032cce43425c5d157e5a070fb3afeb68a7844d94781e2e94a6e8a752149",
+      "size": 4186
     },
     {
       "bat_normalized": false,
@@ -49,10 +49,10 @@
     },
     {
       "bat_normalized": false,
-      "git_blob_sha1": "c3991600f4fd66176f17777b9a9e45c54f20e1d6",
+      "git_blob_sha1": "6af06aad0d84c8060d97878defd5a3178b3a22c6",
       "path": "README.md",
-      "sha256": "d12322168d7c76ca8e5901b01dfdca301f5e8c6fb8664f1ee7b2b19324079572",
-      "size": 8792
+      "sha256": "ab3d37272722a55a462ed823d92d7f1c4a1fd4a448b4fca92e4f21520f43c9f4",
+      "size": 9024
     },
     {
       "bat_normalized": false,
@@ -203,10 +203,10 @@
     },
     {
       "bat_normalized": false,
-      "git_blob_sha1": "24f9ca5aec2ae12d5298bfeefb4029db23e936c9",
+      "git_blob_sha1": "ad3b5917f8651b5cf929ac3242c11d80be9d4030",
       "path": "project_info.py",
-      "sha256": "3a544b6e68bc834cd99556afb4c42c82c9ade51933205c6df3fe15af64f8df63",
-      "size": 257
+      "sha256": "f17fc525214d99e216a91a8e9a20339438c46729c361e883d29cc0724e997878",
+      "size": 252
     },
     {
       "bat_normalized": false,
@@ -231,10 +231,10 @@
     },
     {
       "bat_normalized": false,
-      "git_blob_sha1": "43219e232c4168b64c01d0e2a559e89c63038baa",
+      "git_blob_sha1": "af36e872a406bc04886577a5aed83fc2ba20e04d",
       "path": "sports_world.py",
-      "sha256": "db7c466ff7e9558eca9a4d973312862648bf00d7def2a7d4745dc53eaec6aa65",
-      "size": 53186
+      "sha256": "93be1002a0ad6275a0ef55957f6a602e2c4e266484ed3667607e65ac8a34b3e4",
+      "size": 61357
     },
     {
       "bat_normalized": false,
@@ -322,10 +322,10 @@
     },
     {
       "bat_normalized": false,
-      "git_blob_sha1": "f9e89405311ded1c1efec04d42c84d9770de90c0",
+      "git_blob_sha1": "6b5f83bdc7055619747e869da6a05d8ba9a6c7f4",
       "path": "tests/test_finish_dialog_reader.py",
-      "sha256": "7a9ac72f3edfc0ca2130a597b34f56779682cc7050ab3264e63c6abfaccebeb3",
-      "size": 5593
+      "sha256": "c4e7e1560ecf086e078d3205ffcf8493787e3c1ac94f1fbfbb35315552936125",
+      "size": 12251
     },
     {
       "bat_normalized": false,
@@ -364,10 +364,10 @@
     },
     {
       "bat_normalized": false,
-      "git_blob_sha1": "2240dc4058829613e275fc263fe15b22a7c372f3",
+      "git_blob_sha1": "b423ce1623e114a74ab0e688f58b5954acedd607",
       "path": "tests/test_project_updates.py",
-      "sha256": "183e4b99a2261239bbe024256461ed9d987b08b9c196e9a107e09b33359c10a0",
-      "size": 14817
+      "sha256": "21f7d8a714886cc8bc766d53fb444783f7234a54a229f89c503a67d3aebc7d8a",
+      "size": 14877
     },
     {
       "bat_normalized": false,
@@ -434,10 +434,10 @@
     },
     {
       "bat_normalized": false,
-      "git_blob_sha1": "402d19b61dabfae769db23806b132754a2c86be3",
+      "git_blob_sha1": "6632cfa1c8bc58e29bcd2295f6c81ff406bfa750",
       "path": "tests/test_sports_world_finish_dialog.py",
-      "sha256": "665d91571c7f60da96fdb7a7aa84bcab11e42573631e4ea64b539c3c7bbbdceb",
-      "size": 13433
+      "sha256": "d1b88c8f9b7f4ae7da52a84bbab422f4afb94afae4d3b348aa41361b87a4e432",
+      "size": 16085
     },
     {
       "bat_normalized": false,
@@ -546,10 +546,10 @@
     },
     {
       "bat_normalized": false,
-      "git_blob_sha1": "5e1821316696d2a88fb156470edbd2aba788eb64",
+      "git_blob_sha1": "adb8b3199f59ab3ffafc9f053b404d71e07eaf7f",
       "path": "tests/webui_manual.test.cjs",
-      "sha256": "b97296479457e37ca0f58aa51c331a84a631f173bc799cd9dc426a7625f1bebe",
-      "size": 37773
+      "sha256": "12947d3d5d351f45385cb916eca6fa084c16e102f93b63b3731f17f2d47376c0",
+      "size": 38758
     },
     {
       "bat_normalized": false,
@@ -623,17 +623,17 @@
     },
     {
       "bat_normalized": false,
-      "git_blob_sha1": "bea2eab96515d83dadc1dc1f7301c68b26ec6e28",
+      "git_blob_sha1": "0a8604a37d8b391a458d6b02ea981568a94a66eb",
       "path": "webui/app.js",
-      "sha256": "dc913968ca6638d8add5b5048641bb0f45e66c0977e9823e497374f550c2e6f6",
-      "size": 88773
+      "sha256": "02822db093df51f7f81f44ebbe45bfee1e010fd8d27985f14c5a51086e3c484d",
+      "size": 89014
     },
     {
       "bat_normalized": false,
-      "git_blob_sha1": "3781c66fe9f03eaeb9f59154fe4c83e6f9a4ba60",
+      "git_blob_sha1": "df694591063f7bbcd9161ebf486fc05893d207dc",
       "path": "webui/index.html",
-      "sha256": "eb12bf6ef1d5c8455a51853c3fc07352f8084b558557c2f432932965541eb2f6",
-      "size": 34006
+      "sha256": "10aeae30f54c5668dc6bf1798605f9362301364bd8fe49e141279d2ecbae3a3d",
+      "size": 34024
     },
     {
       "bat_normalized": false,
@@ -643,9 +643,9 @@
       "size": 54900
     }
   ],
-  "generated_at_utc": "2026-11-28T10:47:43.645024+00:00",
+  "generated_at_utc": "2026-11-28T11:51:47.443256+00:00",
   "privacy_scan": "passed",
-  "release_tag": "v3.0.0-rc.1",
+  "release_tag": "v3.0.0",
   "schema_version": 1,
-  "version": "3.0.0-rc.1"
+  "version": "3.0.0"
 }

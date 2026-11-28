@@ -8,14 +8,18 @@ this adapter never substitutes a coordinate or a distance from another app.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import io
 import json
 import math
 import os
 from pathlib import Path
 import re
 import subprocess
+import threading
 import time
 import xml.etree.ElementTree as ET
+
+from PIL import Image
 
 from app_profiles import SPORTS_WORLD
 from campus_state import RunState
@@ -30,6 +34,49 @@ _VIEW_LINE = re.compile(
     r"^(\s*)[\w.$]+\{\S+\s+([VIG])\S*\s+\S+\s+"
     r"(-?\d+),(-?\d+)-(-?\d+),(-?\d+)([^}]*)\}"
 )
+_FINISH_OCR_GUARD = threading.Lock()
+_FINISH_OCR_TASK = None
+
+
+def _finish_ocr_crop(model, crop, deadline):
+    """Wait only until deadline; one worker owns the shared model until done."""
+    global _FINISH_OCR_TASK
+    with _FINISH_OCR_GUARD:
+        if _FINISH_OCR_TASK is not None and not _FINISH_OCR_TASK["done"].is_set():
+            crop.close()
+            raise RuntimeError("上次结束确认识别尚未完成，未启动重复识别")
+        task = {"done": threading.Event(), "result": None, "error": None}
+        _FINISH_OCR_TASK = task
+
+        def work():
+            acquired = False
+            try:
+                left = deadline - time.monotonic()
+                if left <= 0 or not _OCR_LOCK.acquire(timeout=left):
+                    raise RuntimeError("结束确认截图识别繁忙，未发送位置点击")
+                acquired = True
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("结束确认截图识别已过期")
+                task["result"] = model(crop)
+            except BaseException as exc:
+                task["error"] = exc
+            finally:
+                if acquired:
+                    _OCR_LOCK.release()
+                crop.close()
+                task["done"].set()
+
+        try:
+            threading.Thread(target=work, name="finish-sheet-ocr", daemon=True).start()
+        except BaseException:
+            _FINISH_OCR_TASK = None
+            crop.close()
+            raise
+    if not task["done"].wait(max(0.0, deadline - time.monotonic())):
+        raise RuntimeError("结束确认截图识别超时，已丢弃本次结果")
+    if task["error"] is not None:
+        raise RuntimeError("结束确认截图识别失败：" + str(task["error"])) from task["error"]
+    return task["result"]
 
 
 class FinishPendingError(RuntimeError):
@@ -392,6 +439,7 @@ class SportsWorldReader(ScreenReader):
         self._last_view_dump = None
         self._last_ocr_image = None
         self._diagnostic_kinds = set()
+        self.last_finish_dialog_issue = None
         self.diagnostic_dir = Path(__file__).resolve().parent / ".webui" / "diagnostics"
 
     def top_activity(self, timeout=None):
@@ -445,6 +493,81 @@ class SportsWorldReader(ScreenReader):
                 return []
             return parse_ui_xml(xml)
         except (OSError, RuntimeError, subprocess.TimeoutExpired, ET.ParseError):
+            return []
+
+    def finish_position_nodes(self, timeout=2.5):
+        """Read the pictured bottom sheet without waiting for UI idle.
+
+        The supplied layout has 继续跑步 on the left and 确定 on the right.
+        OCR must actually see both labels in those regions; coordinates are
+        taken from this fresh image, never from a fixed desktop screenshot.
+        """
+        end = time.monotonic() + max(0.0, timeout)
+        self.last_finish_dialog_issue = None
+
+        def remaining():
+            value = end - time.monotonic()
+            if value <= 0:
+                raise RuntimeError("结束确认截图读取超时，未使用过期坐标")
+            return value
+
+        try:
+            views = self._checked_run_views(timeout=min(.8, remaining()))
+            if (views.component != SPORTS_WORLD.package + ".mvi.run.RunRandomActivity"
+                    or views.status != "paused" or not views.screen_bounds):
+                self.last_finish_dialog_issue = "截图位置兼容仅适用于随机跑的原生暂停页"
+                return []
+            # Do not initialize an OCR model inside the limited pause phase.
+            # read_state() has already read the real run metrics before pausing.
+            import screen_state
+            model = screen_state._OCR
+            if model is None:
+                self.last_finish_dialog_issue = "结束确认截图识别尚未预热"
+                return []
+            result = subprocess.run([self.adb, "-s", self.serial, "exec-out", "screencap", "-p"],
+                                    capture_output=True, timeout=remaining(),
+                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if result.returncode or not result.stdout or len(result.stdout) > 16 * 1024 * 1024:
+                raise RuntimeError("未取得本次结束确认截图")
+            with Image.open(io.BytesIO(result.stdout)) as source:
+                image = source.convert("RGB")
+            width, height = image.size
+            left, top, right, bottom = views.screen_bounds
+            if (left != 0 or top != 0 or (right, bottom) != image.size or width < 320
+                    or not .48 <= width / height <= .65):
+                self.last_finish_dialog_issue = "截图尺寸或窗口方向与原生屏幕不一致，未使用位置兼容"
+                return []
+            y0, y1 = round(height * .60), round(height * .98)
+            remaining()
+            recognized, _ = _finish_ocr_crop(model, image.crop((0, y0, width, y1)), end)
+            remaining()  # A late inference must never authorize a stale tap.
+            current = self._checked_run_views(timeout=min(.8, remaining()))
+            if (current.component != views.component or current.status != "paused"
+                    or current.screen_bounds != views.screen_bounds):
+                self.last_finish_dialog_issue = "截图识别期间暂停状态或屏幕尺寸已改变，未使用旧坐标"
+                return []
+            remaining()
+            nodes = []
+            for polygon, text, confidence in recognized or []:
+                if confidence < .75:
+                    continue
+                xs, ys = zip(*polygon)
+                nodes.append(UIElement(text, bounds=(round(min(xs)), round(min(ys)) + y0,
+                                                     round(max(xs)), round(max(ys)) + y0)))
+            confirms = [n for n in nodes if _normal(n.text) == "确定"]
+            continues = [n for n in nodes if _normal(n.text) == "继续跑步"]
+            if len(confirms) != 1 or len(continues) != 1:
+                self.last_finish_dialog_issue = "截图未同时识别到右侧确定与左侧继续跑步，未发送位置点击"
+                return []
+            cx, cy = _center(confirms[0])
+            lx, ly = _center(continues[0])
+            if not (.52 * width < cx < .97 * width and .03 * width < lx < .48 * width
+                    and .84 * height < cy < .97 * height and abs(cy - ly) < .04 * height):
+                self.last_finish_dialog_issue = "确认按钮位置不符合截图中的左右布局，未发送位置点击"
+                return []
+            return nodes
+        except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
+            self.last_finish_dialog_issue = str(exc)[:180]
             return []
 
     def ocr_nodes(self):
@@ -776,13 +899,15 @@ class SportsWorldController:
 
     def _wait_recording_exit(self, deadline):
         dialog_reader = getattr(self.reader, "finish_dialog_nodes", None)
+        position_reader = getattr(self.reader, "finish_position_nodes", None)
         end = min(deadline, time.monotonic() + (10.0 if callable(dialog_reader) else 2.0))
         clicked, saved = set(), False
+        last_issue, logged_issue = "尚未读取到结束确认弹窗", None
         while True:
             self._check_cancel()
             remaining = end - time.monotonic()
             if remaining <= 0:
-                raise RuntimeError("长按结束后仍未确认离开跑步页，请立即手动核对记录")
+                raise RuntimeError("长按结束后仍未确认离开跑步页，请立即手动核对记录。最近情况：" + last_issue)
             top = self.reader.top_activity(timeout=min(1.0, remaining))
             if not SPORTS_WORLD.is_run_activity(top) and not _is_end_run(top):
                 if SPORTS_WORLD.is_home_activity(top) or _is_result(top):
@@ -791,10 +916,20 @@ class SportsWorldController:
             # A successful hold opens a BottomSelectDialog in the SAME running
             # Activity. Do not wait for an impossible exit before confirming it.
             nodes = []
+            from_position = False
+            # A ticking paused page can keep UIAutomator permanently non-idle.
+            # First inspect just the pictured bottom sheet using the warmed OCR.
+            budget = min(2.5, end - time.monotonic(), deadline - time.monotonic() - self.HOLD_REQUIRED_S)
+            if callable(position_reader) and budget > 0 and not any(key[0] == _component(top) for key in clicked):
+                nodes = position_reader(timeout=budget)
+                from_position = bool(nodes)
             budget = min(2.0, end - time.monotonic(), deadline - time.monotonic() - self.HOLD_REQUIRED_S)
-            if callable(dialog_reader) and budget > 0:
-                nodes = dialog_reader(timeout=budget)
-            elif _is_end_run(top) and not callable(dialog_reader):
+            need_native = not nodes or (not self._invalid(nodes) and self._finish_confirmation(top, nodes) is None)
+            if need_native and callable(dialog_reader) and budget > 0:
+                native_nodes = dialog_reader(timeout=budget)
+                if native_nodes:
+                    nodes, from_position = native_nodes, False
+            elif not nodes and _is_end_run(top) and not callable(dialog_reader):
                 nodes = self.reader.ui_nodes()
             self._check_cancel()
             if self._invalid(nodes):
@@ -802,11 +937,24 @@ class SportsWorldController:
             saved = saved or self._success(nodes)
             control = self._finish_confirmation(top, nodes)
             if control is not None:
-                key = (_component(top), control.resource_id, _normal(control.text))
+                # Native and screenshot readers share one action gate. A later
+                # native read must not duplicate the preceding screenshot tap.
+                key = (_component(top), _normal(control.text))
                 if key not in clicked:
-                    self._act(control, top, deadline=deadline)
                     clicked.add(key)
-                    self.log("已确认有明确跑步结束语境的提交弹窗，继续核对记录保存结果。")
+                    self._act(control, top, deadline=deadline)
+                    self.log(("已按截图布局识别并点击右侧“确定”" if from_position else "已确认有明确跑步结束语境的提交弹窗")
+                             + "，继续核对记录保存结果。")
+                last_issue = "已发送结束确认，仍在等待 App 离开跑步页；不会重复点击"
+            elif clicked:
+                last_issue = "已发送结束确认，仍在等待 App 离开跑步页；不会重复点击"
+            elif nodes:
+                last_issue = "已读到界面，但尚未同时确认完成文案和成对的结束按钮"
+            else:
+                last_issue = getattr(self.reader, "last_finish_dialog_issue", None) or "本次未读取到结束弹窗，继续有限核对"
+            if last_issue != logged_issue:
+                self.log("结束确认核对：" + last_issue)
+                logged_issue = last_issue
             time.sleep(min(0.1, max(0.0, end - time.monotonic())))
 
     def _wait_running(self, paused=False):
@@ -945,10 +1093,10 @@ class SportsWorldController:
         if SportsWorldController._invalid(nodes):
             return None
         usable = [node for node in nodes if node.enabled and node.bounds]
-        content = " ".join(_normal(node.text) for node in nodes
+        content = _normal(" ".join(_normal(node.text) for node in nodes
                            if (node.name in ("tv_content", "tvContent", "tv_message", "message")
                                and node.resource_id.startswith(SPORTS_WORLD.package + ":id/"))
-                           or not node.resource_id)
+                           or not node.resource_id))
         complete = ("恭喜完成" in content or "你已完成跑步标准" in content or
                     "本次跑步已完成" in content or "跑步已完成" in content)
         explicit_end = bool(re.search(r"(?:确定|确认|是否).{0,8}结束.{0,8}(?:跑步|记录)|结束.{0,8}(?:跑步|记录).{0,8}提交", content))

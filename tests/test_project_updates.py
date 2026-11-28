@@ -247,7 +247,7 @@ class ProjectUpdateTests(unittest.TestCase):
                 return Response([release()])
 
         opener = Blocked()
-        checker = updates.ProjectUpdates(opener=opener)
+        checker = updates.ProjectUpdates(current_version="3.0.0-rc.1", opener=opener)
         results = []
         threads = [threading.Thread(target=lambda: results.append(checker.check())) for _ in range(8)]
         for thread in threads:
@@ -278,7 +278,7 @@ class ProjectUpdateTests(unittest.TestCase):
 
         opener = BlockedOnce()
         clock = Clock()
-        checker = updates.ProjectUpdates(opener=opener, clock=clock)
+        checker = updates.ProjectUpdates(current_version="3.0.0-rc.1", opener=opener, clock=clock)
         with patch.object(updates, "CHECK_BUDGET_S", .05):
             begun = time.monotonic()
             result = checker.check()

@@ -57,6 +57,8 @@
     const version = String(project.version || "");
     state.projectVersion = /^[A-Za-z0-9._+-]{1,64}$/.test(version) ? version : "等待后端版本";
     $("about-version").textContent = state.projectVersion;
+    const releaseVersion = /^v?\d+\.\d+\.\d+(?:-([A-Za-z0-9.-]+))?(?:\+[A-Za-z0-9.-]+)?$/.exec(state.projectVersion);
+    $("about-version-type").textContent = releaseVersion ? releaseVersion[1] ? "预发布" : "正式版" : "版本信息";
     const repository = "https://github.com/xiyuchengxu/budao-lepao", upstream = "https://github.com/wmuj/budao-lepao";
     $("about-repository").setAttribute("href", project.repository_url === repository ? project.repository_url : repository);
     $("about-upstream").setAttribute("href", project.upstream_url === upstream ? project.upstream_url : upstream);
