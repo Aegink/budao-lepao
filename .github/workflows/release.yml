@@ -76,8 +76,23 @@ jobs:
             gh release create "$RELEASE_TAG" --target "$COMMIT" --draft "${prerelease[@]}" \
               --title "$RELEASE_TAG · 运动世界 WebUI" --notes-file CHANGELOG.md
           fi
-          git fetch --no-tags origin "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
-          test "$(git rev-parse "${RELEASE_TAG}^{commit}")" = "$COMMIT"
+          if git ls-remote --exit-code --tags origin "refs/tags/${RELEASE_TAG}" > existing-tag.txt; then
+            git fetch --no-tags origin "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
+            test "$(git rev-parse "${RELEASE_TAG}^{commit}")" = "$COMMIT"
+          else
+            tag_status=$?
+            test "$tag_status" = 2
+            # A draft does not create its tag until publication. It is safe to
+            # update an unpublished draft target while the remote tag is absent.
+            gh release edit "$RELEASE_TAG" --draft=true --target "$COMMIT"
+            gh release view "$RELEASE_TAG" --json targetCommitish,isDraft > release-target.json
+            python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          target = json.loads(Path('release-target.json').read_text())
+          assert target['isDraft'] is True and target['targetCommitish'] == os.environ['COMMIT']
+          PY
+          fi
           gh release upload "$RELEASE_TAG" "$RELEASE_ZIP_PATH" "$RELEASE_MANIFEST_PATH" "$RELEASE_SHA256SUMS_PATH" --clobber
           gh release view "$RELEASE_TAG" --json assets > release-assets.json
           python3 - <<'PY'
@@ -90,4 +105,9 @@ jobs:
           assert all(asset['size'] > 0 for asset in assets), 'Empty release asset; draft retained'
           PY
           gh release edit "$RELEASE_TAG" --draft=false
+          for attempt in 1 2 3; do
+            if git fetch --no-tags origin "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"; then break; fi
+            sleep 1
+          done
+          test "$(git rev-parse "${RELEASE_TAG}^{commit}")" = "$COMMIT"
           gh release view "$RELEASE_TAG" --json url,tagName,isDraft,isPrerelease,assets

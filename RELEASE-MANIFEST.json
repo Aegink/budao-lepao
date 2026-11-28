@@ -14,10 +14,10 @@
     },
     {
       "bat_normalized": false,
-      "git_blob_sha1": "3c8f44ee9e4005ac7347fb0a2b7fb59589296a4f",
+      "git_blob_sha1": "9509d1ff25b678707626058ea6c2e265113d0b09",
       "path": ".github/workflows/release.yml",
-      "sha256": "3979367a04472dfb839f044cd8f50d84f4980f2d70cd43b4619fda188b334752",
-      "size": 4009
+      "sha256": "977cd0ed36910ee3dbf301b4fc2ce0369e454e632f99b49ac2b5f006a350c6fc",
+      "size": 5061
     },
     {
       "bat_normalized": false,
@@ -643,7 +643,7 @@
       "size": 54900
     }
   ],
-  "generated_at_utc": "2026-11-28T10:39:47.194085+00:00",
+  "generated_at_utc": "2026-11-28T10:47:43.645024+00:00",
   "privacy_scan": "passed",
   "release_tag": "v3.0.0-rc.1",
   "schema_version": 1,
