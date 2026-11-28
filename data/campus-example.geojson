@@ -1,0 +1,18 @@
+{
+  "type": "FeatureCollection",
+  "properties": {
+    "name": "虚构校园路网格式示例（不可用于实际运行）",
+    "coordinate_system": "WGS-84",
+    "example_only": true,
+    "reviewed": false,
+    "source": "Programmatically authored fictional geometry",
+    "attribution": "budao-lepao contributors / MIT",
+    "provenance": "仅演示GeoJSON字段和坐标顺序；不对应任何真实校园、用户位置或校准结果。",
+    "limitations": ["默认不会通过真实路网核对门槛。请提供本人核对过的校园道路、障碍和边界。"]
+  },
+  "features": [
+    {"type": "Feature", "properties": {"kind": "campus_boundary", "name": "示例边界"}, "geometry": {"type": "Polygon", "coordinates": [[[-0.004,-0.004],[0.004,-0.004],[0.004,0.004],[-0.004,0.004],[-0.004,-0.004]]]}},
+    {"type": "Feature", "properties": {"kind": "road", "name": "示例道路环"}, "geometry": {"type": "LineString", "coordinates": [[-0.003,-0.003],[0.003,-0.003],[0.003,0.003],[-0.003,0.003],[-0.003,-0.003]]}},
+    {"type": "Feature", "properties": {"kind": "building", "name": "示例建筑"}, "geometry": {"type": "Polygon", "coordinates": [[[-0.001,-0.001],[0.001,-0.001],[0.001,0.001],[-0.001,0.001],[-0.001,-0.001]]]}}
+  ]
+}

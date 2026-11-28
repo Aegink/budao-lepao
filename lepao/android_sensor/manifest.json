@@ -1,0 +1,8 @@
+{
+  "protocol": 1,
+  "class": "SensorInjectionHelper",
+  "min_sdk": 31,
+  "sample_hz": 50,
+  "sha256": "758d41e81e755c9449037323c73b05035ff00fbd910d48d0139db9905bd2abe4",
+  "source_sha256": "2f9492db8f714d81574e7c87feafe679aeddfc408be576a645db9bc7ea9118df"
+}

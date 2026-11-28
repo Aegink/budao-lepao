@@ -1,0 +1,93 @@
+name: Build and publish release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - project_info.py
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+concurrency:
+  group: public-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'xiyuchengxu/budao-lepao'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the exact public commit
+        env:
+          REPOSITORY: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "https://github.com/${REPOSITORY}.git"
+          git fetch --depth=1 origin "$COMMIT"
+          git -c advice.detachedHead=false checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+
+      - name: Validate the public packaging and sensor protocol
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests -p test_build_release.py
+          python3 -m unittest discover -s tests -p test_sensor_injection.py
+          python3 -m unittest discover -s tests -p test_project_updates.py
+          node --test tests/webui_manual.test.cjs
+          python3 tools/build_release.py --check-only
+
+      - name: Build the privacy-scanned source package
+        run: |
+          set -euo pipefail
+          python3 tools/build_release.py > release-summary.json
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          summary = json.loads(Path('release-summary.json').read_text())
+          assert summary['ok'] and summary['privacy_scan'] == 'passed'
+          with Path(os.environ['GITHUB_ENV']).open('a') as output:
+              for key in ('release_tag', 'zip_path', 'manifest_path', 'sha256sums_path'):
+                  value = summary[key]
+                  assert '\n' not in value and '\r' not in value
+                  name = 'RELEASE_TAG' if key == 'release_tag' else 'RELEASE_' + key.upper()
+                  output.write(name + '=' + value + '\n')
+          PY
+
+      - name: Upload all assets before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft' > existing-draft.txt 2>/dev/null; then
+            if test "$(cat existing-draft.txt)" != true; then
+              echo 'This version is already published. Bump VERSION for a new release.'
+              exit 1
+            fi
+          else
+            prerelease=()
+            if [[ "$RELEASE_TAG" == *-* ]]; then prerelease=(--prerelease); fi
+            gh release create "$RELEASE_TAG" --target "$COMMIT" --draft "${prerelease[@]}" \
+              --title "$RELEASE_TAG · 运动世界 WebUI" --notes-file CHANGELOG.md
+          fi
+          git fetch --no-tags origin "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
+          test "$(git rev-parse "${RELEASE_TAG}^{commit}")" = "$COMMIT"
+          gh release upload "$RELEASE_TAG" "$RELEASE_ZIP_PATH" "$RELEASE_MANIFEST_PATH" "$RELEASE_SHA256SUMS_PATH" --clobber
+          gh release view "$RELEASE_TAG" --json assets > release-assets.json
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          expected = {Path(os.environ[key]).name for key in (
+              'RELEASE_ZIP_PATH', 'RELEASE_MANIFEST_PATH', 'RELEASE_SHA256SUMS_PATH')}
+          assets = json.loads(Path('release-assets.json').read_text())['assets']
+          assert len(assets) == 3 and {asset['name'] for asset in assets} == expected, 'Unexpected release assets; draft retained'
+          assert all(asset['size'] > 0 for asset in assets), 'Empty release asset; draft retained'
+          PY
+          gh release edit "$RELEASE_TAG" --draft=false
+          gh release view "$RELEASE_TAG" --json url,tagName,isDraft,isPrerelease,assets

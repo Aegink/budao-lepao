@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>运动世界 · 本地控制台</title>
+  <link rel="stylesheet" href="./style.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M5 3v18M12 3v18M19 3v18"/><path class="icon-fill" d="M3 7h4v4H3zM10 14h4v4h-4zM17 5h4v4h-4z"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 9 3 3-3 3m6 0h4"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m6 12 4 4 8-8"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="m12 3 8 3v6c0 4-4 7-8 9-4-2-8-5-8-9V6z"/><path d="m8 12 3 3 5-5"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.5"/></symbol>
+    <symbol id="i-flask" viewBox="0 0 24 24"><path d="M9 3h6m-5 0v7l-6 9a1 1 0 0 0 1 2h14a1 1 0 0 0 1-2l-6-9V3M7 15h10"/></symbol>
+    <symbol id="i-route" viewBox="0 0 24 24"><circle cx="5" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><path d="M7 5h8a4 4 0 0 1 0 8H9a4 4 0 0 0 0 8h8"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6l4 2"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4m0 0c5-4 9 4 15 0v10c-6 4-10-4-15 0"/></symbol>
+    <symbol id="i-activity" viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></symbol>
+    <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 3h12l4 4v14H3V3zM7 3v6h10V3M7 21v-8h10v8"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M4 16v5h16v-5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 3h6M5 6l1 15h12l1-15M10 10v7m4-7v7"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v.2"/></symbol>
+    <symbol id="i-local" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></symbol>
+  </svg>
+
+  <aside class="sidebar" aria-label="主导航">
+    <a class="brand" href="#overview" data-view="console" data-anchor="overview" aria-label="运动世界控制台首页">
+      <span class="brand-mark"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M9 27c-5-7-2-17 6-20 7-3 16 1 18 8"/><path d="M31 13c5 7 2 17-6 20-7 3-16-1-18-8"/><path d="m12 22 7-9h9l-7 9H12Zm0 5h9l7-9"/></svg></span>
+      <span><strong>SPORTSWORLD</strong><span>校园跑 · 本地控制台</span></span>
+    </a>
+    <span class="nav-label">工作空间</span>
+    <nav class="navigation">
+      <a class="nav-link active" id="nav-overview" href="#overview" data-view="console" data-anchor="overview"><svg class="icon"><use href="#i-grid"/></svg>运行总览<span class="nav-active-mark"></span></a>
+      <a class="nav-link" href="#parameters" data-view="console" data-anchor="parameters"><svg class="icon"><use href="#i-sliders"/></svg>参数配置</a>
+      <a class="nav-link" href="#logs" data-view="console" data-anchor="logs"><svg class="icon"><use href="#i-terminal"/></svg>实时日志</a>
+      <a class="nav-link" id="nav-guide" href="#about-guide" data-view="about" data-anchor="about-guide"><svg class="icon"><use href="#i-route"/></svg>使用说明</a>
+      <a class="nav-link" id="nav-about" href="#about" data-view="about" data-anchor="about"><svg class="icon"><use href="#i-info"/></svg>关于</a>
+    </nav>
+    <div class="sidebar-note"><span class="mini-tag">LOCAL FIRST</span><p>任务在这台电脑运行。<br>先校准路线，再开始记录。</p></div>
+    <div class="sidebar-bottom"><svg class="icon"><use href="#i-local"/></svg><div><strong>本机工作空间</strong><span id="sidebar-host">127.0.0.1</span></div><span class="connection-light" id="sidebar-light"></span></div>
+  </aside>
+
+  <main class="main" id="overview">
+    <header class="page-header">
+      <div><div class="eyebrow" id="page-eyebrow">CAMPUS RUN / CONTROL CENTER</div><h1><span id="page-title">运行控制台</span><span class="edition">实验版</span></h1><p class="page-intro" id="page-intro">配置路线与目标，掌握每一次任务的运行状态。</p></div>
+      <div class="header-meta"><span class="version-chip" id="version-label">运动世界 7.4.01</span><span class="connection-badge" id="connection-badge"><span class="status-dot"></span><span id="connection-label">正在连接本机</span></span></div>
+    </header>
+
+    <div class="connection-alert" id="connection-alert" hidden role="alert">无法连接本地服务，正在重试。界面保留最后一次读数，任务状态暂未确认。</div>
+    <div id="console-view">
+    <section class="control-strip" aria-labelledby="control-title">
+      <div class="control-state"><span class="state-orbit" id="state-orbit"><svg class="icon"><use href="#i-play"/></svg></span><div><div class="control-title-row"><h2 id="control-title">准备就绪</h2><span class="state-pill" id="job-state">待机</span></div><p id="control-description">选择运行参数，或先执行一次离线验证。</p></div></div>
+      <div class="primary-actions"><button class="button stop-button" id="stop-button" type="button" disabled><svg class="icon"><use href="#i-stop"/></svg>停止任务</button><button class="button primary-button" id="start-button" type="button" disabled><svg class="icon"><use href="#i-play"/></svg>启动运行</button></div>
+    </section>
+    <p class="control-footnote"><svg class="icon"><use href="#i-info"/></svg><span>启动运行会创建实际跑步记录；停止任务只停止控制程序，不会自动保存 App 内记录。</span></p>
+
+    <section class="metric-grid" aria-label="运行指标">
+      <article class="metric-card"><div class="metric-heading"><span id="distance-heading">App 里程</span><svg class="icon"><use href="#i-route"/></svg></div><div class="metric-number"><span id="distance-value">—</span><span class="metric-unit">km</span></div><div class="metric-bottom"><span id="distance-target">目标 2.05 km</span><strong id="distance-percent">0%</strong></div><div class="progress-track"><span id="distance-progress"></span></div></article>
+      <article class="metric-card"><div class="metric-heading"><span>跑步用时</span><svg class="icon"><use href="#i-clock"/></svg></div><div class="metric-number clock-number" id="elapsed-value">—</div><div class="metric-bottom"><span id="pace-label">配速尚未读取</span><span id="pace-target">目标 6′00″</span></div></article>
+      <article class="metric-card"><div class="metric-heading"><span>打卡进度</span><svg class="icon"><use href="#i-flag"/></svg></div><div class="metric-number"><span id="checkpoint-value">—</span><span class="metric-unit" id="checkpoint-target">/ 3 点</span></div><div class="metric-bottom"><span class="mandatory-label"><i></i><span id="mandatory-value">必经点 — / 1</span></span><span id="checkpoint-note">以 App 确认为准</span></div></article>
+      <article class="metric-card"><div class="metric-heading"><span>控制任务</span><svg class="icon"><use href="#i-activity"/></svg></div><div class="metric-number task-number" id="task-value">待机</div><div class="metric-bottom"><span id="task-duration">未启动任务</span><span class="pid-label" id="task-pid">PID —</span></div></article>
+    </section>
+
+    <section class="panel road-plan-panel" id="road-plan-panel" aria-labelledby="road-plan-title">
+      <div class="panel-header road-plan-header">
+        <div><h2 id="road-plan-title">校园完整路线 <span class="subtle-badge" id="road-plan-status">尚未规划</span></h2><p id="road-plan-description">显示避障通行路线的打卡段、补里程段与备用循环；不是 App 已跑轨迹。</p></div>
+        <button class="button plan-button" id="plan-road-button" type="button" disabled><svg class="icon"><use href="#i-route"/></svg>规划完整路线</button>
+      </div>
+      <p class="road-plan-action-note">仅在本机计算，不会开启跑步或修改设备定位。参数、点位或道路文件变化后，需要重新规划。</p>
+      <div class="road-plan-alert" id="road-plan-alert" hidden role="status"></div>
+      <div class="road-plan-layout">
+        <div class="road-map-column">
+          <div class="road-map-canvas" id="road-map-canvas">
+            <svg id="road-map-svg" viewBox="0 0 960 600" role="img" aria-label="校园道路与完整计划路线；不是实时GPS" hidden></svg>
+            <div class="road-map-empty" id="road-map-empty"><svg class="icon"><use href="#i-route"/></svg><strong id="road-map-empty-title">先校准点位，再规划完整路线</strong><span id="road-map-empty-description">没有可达道路时会明确报告，不会退回穿过建筑的直线。</span></div>
+            <div class="road-map-controls" id="road-map-controls" hidden aria-label="路线图缩放"><button type="button" id="road-zoom-in" aria-label="放大路线图">＋</button><button type="button" id="road-zoom-out" aria-label="缩小路线图">−</button><button type="button" id="road-zoom-reset">复位</button></div>
+            <span class="road-map-caption" id="road-map-caption" hidden>校准文件起点 · 静态计划</span>
+          </div>
+          <div class="road-map-legend" id="road-map-legend">
+            <span><i class="legend-road"></i>道路 / 步道</span><span><i class="legend-building"></i>建筑</span><span><i class="legend-obstacle"></i>障碍</span><span><i class="legend-boundary"></i>校园边界</span><span><i class="legend-checkpoint-path"></i>打卡段</span><span><i class="legend-join-path"></i>安全接路段</span><span><i class="legend-fill-path"></i>沿道路补距</span><span><i class="legend-extension-path"></i>备用延长循环</span><span><i class="legend-mandatory"></i>橙色为必经点</span><span>C：校准点 · M：手动草稿 · 数字：计划打卡顺序</span><span>起 / 终：校准起点 / 计划终点</span>
+          </div>
+          <div class="road-map-selection" id="road-map-selection">选中点位可查看校准坐标和道路停留点。拖动查看，使用缩放按钮调整视野。</div>
+          <section class="manual-editor" aria-labelledby="manual-editor-title">
+            <div class="manual-editor-heading"><h3 id="manual-editor-title">手动打点 <span id="manual-point-count">0 / 64</span></h3><button class="button compact-button" type="button" id="manual-toggle-button" aria-pressed="false" disabled>启用打点</button></div>
+            <label class="manual-method-field">规划方式<select id="planning_method"><option value="automatic">自动规划</option><option value="manual">手动规划整条路线</option></select></label>
+            <p id="manual-editor-hint">启用后轻点地图添加途经点，拖动只移动视野。手动点是规划草稿，不会直接操作设备；须结束打点并显式规划通过后才可运行。</p>
+            <div class="manual-editor-toolbar"><span id="manual-editor-state" role="status">尚未添加手动点</span><button type="button" id="manual-undo-button" disabled>撤销</button><button type="button" id="manual-clear-button" disabled>清空</button></div>
+            <ol class="manual-point-list" id="manual-point-list" aria-label="手动途经点列表"></ol>
+            <div class="manual-coordinate-fields" id="manual-coordinate-fields" hidden>
+              <strong id="manual-coordinate-title">修改选中点坐标</strong><label>纬度<input id="manual-lat" type="number" min="-85" max="85" step="any" inputmode="decimal" aria-label="手动点纬度"></label><label>经度<input id="manual-lon" type="number" min="-180" max="180" step="any" inputmode="decimal" aria-label="手动点经度"></label><button type="button" class="button compact-button" id="manual-apply-coordinate" disabled>应用坐标</button><button type="button" id="manual-delete-selected" disabled>删除此点</button>
+            </div>
+          </section>
+        </div>
+        <aside class="road-plan-summary" aria-label="完整路线计划明细">
+          <div class="road-total"><span>总计划距离</span><strong id="road-total-distance">—<small>km</small></strong></div>
+          <dl class="road-distance-breakdown"><div><dt><i class="legend-checkpoint-path"></i>打卡路程</dt><dd id="road-checkpoint-distance">—</dd></div><div><dt><i class="legend-join-path"></i>安全接路</dt><dd id="road-join-distance">—</dd></div><div><dt><i class="legend-fill-path"></i>沿路补距</dt><dd id="road-fill-distance">—</dd></div><div><dt><i class="legend-extension-path"></i>备用循环</dt><dd id="road-extension-distance">—</dd></div></dl>
+          <div class="road-target-note"><span>App 至少目标</span><strong id="road-target-distance">2.05 km</strong><p>完整主路径会走完，计划可能长于目标；App 实际里程与打卡仍须达标。</p></div>
+          <div class="road-plan-settings"><span id="road-mode-label">1档 避障通行</span><span id="road-jitter-label">浮动 ≤ 3.0 m</span></div>
+          <ol class="road-stop-list" id="road-stop-list"></ol>
+          <p class="road-checkpoint-intent" id="road-checkpoint-intent" hidden></p>
+          <div class="resolved-waypoints" id="resolved-waypoints" hidden><h3>手动点解析结果</h3><ol id="resolved-waypoint-list"></ol></div>
+        </aside>
+      </div>
+      <div class="road-data-source"><div><strong id="road-source-name">道路来源尚未读取</strong><span class="road-review-status" id="road-review-status">待核对</span></div><p id="road-source-note">道路、建筑和校园边界来自本地数据文件，图上不补画不存在的道路。</p><code id="road-source-path">data/campus-example.geojson</code><span class="road-attribution" id="road-attribution"></span><a class="road-attribution-link" id="road-osm-attribution" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" hidden>© OpenStreetMap 贡献者 · 版权与许可</a></div>
+    </section>
+
+    <div class="workspace-grid">
+      <div class="left-column">
+        <section class="panel parameter-panel" id="parameters" aria-labelledby="parameter-title">
+          <div class="panel-header"><div><h2 id="parameter-title">运行参数 <span class="subtle-badge" id="config-badge">默认配置</span></h2><p>参数将在下一次启动时生效。</p></div><button class="button compact-button" id="save-button" type="button" disabled><svg class="icon"><use href="#i-save"/></svg>保存参数</button></div>
+          <form id="parameter-form" novalidate>
+            <fieldset id="parameter-fields" disabled>
+              <div class="form-grid">
+                <label class="field"><span>目标应用</span><span class="select-wrap"><select id="app" name="app"><option value="sports-world">运动世界 7.4.01</option><option value="lepao">步道乐跑</option></select></span></label>
+                <label class="field"><span>MuMu 实例编号</span><span class="input-wrap"><input id="vm_index" name="vm_index" type="number" min="0" max="99" step="1" required value="1"><span class="input-unit">实例</span></span></label>
+                <label class="field"><span>目标里程</span><span class="input-wrap"><input id="km" name="km" type="number" min="0.1" max="9.9" step="0.01" required value="2.05"><span class="input-unit">公里</span></span></label>
+                <label class="field"><span>目标配速</span><span class="input-wrap"><input id="pace" name="pace" type="number" min="3.5" max="7.5" step="0.1" required value="6"><span class="input-unit">分钟 / 公里</span></span></label>
+                <div class="pace-slider field-span"><div class="slider-copy"><span>配速调节</span><strong id="pace-readout">6′00″ / km</strong></div><input id="pace-range" aria-label="目标配速滑块" type="range" min="3.5" max="7.5" step="0.1" value="6"><div class="slider-ticks"><span>3′30″</span><span>5′30″</span><span>7′30″</span></div></div>
+                <div class="cadence-settings field-span" id="cadence-settings"><label class="field sensor-mode-field"><span>传感器通道</span><span class="select-wrap"><select id="sensor_mode"><option value="shake">MuMu shake（原方式，默认）</option><option value="android-di">Android DI（可选实验）</option></select></span><small id="sensor-mode-note">默认保留原 MuMu shake 方式；Android DI 注入仅在主动选择后启用。</small></label><div class="form-grid"><label class="field"><span>步频控制</span><span class="select-wrap"><select id="cadence_mode" aria-describedby="cadence-app-note"><option value="custom">自定义目标</option><option value="automatic">自动 · 按配速</option></select></span></label><label class="field"><span>目标步频</span><span class="input-wrap"><input id="cadence_spm" type="number" min="45" max="200" step="1" required value="130" aria-describedby="cadence-limit-note cadence-app-note"><span class="input-unit">步 / 分</span></span></label></div><div class="cadence-readout" id="cadence-readout">目标 130 / 程序请求上限 200 步/分</div><p id="cadence-limit-note">程序最多请求 200 步/分。MuMu 可能忽略高频 shake 请求，程序请求频率不等于实际传感器事件频率。</p><p id="cadence-app-note">App 平均步频以 App 读数为准。</p></div>
+                <label class="field"><span>App 打卡计数目标</span><span class="input-wrap"><input id="cps" name="cps" type="number" min="0" max="5" step="1" required value="3"><span class="input-unit">点</span></span></label>
+                <label class="field" id="mandatory-field"><span>其中必经点目标</span><span class="input-wrap"><input id="mandatory_cps" name="mandatory_cps" type="number" min="0" max="1" step="1" required value="1"><span class="input-unit">点</span></span></label>
+                <label class="field field-span" id="routing-mode-field"><span>路线规划方式</span><span class="select-wrap"><select id="routing_mode" name="routing_mode"><option value="obstacle_avoidance">1档 避障通行（允许操场 / 空地）</option><option value="roads_only">2档 严格沿路</option></select></span><small id="routing-mode-hint">可从操场、空地出发，始终避开建筑与障碍；未核对的数据会单独标示。</small></label>
+                <div class="jitter-settings field-span" id="jitter-settings"><label class="jitter-toggle"><input id="jitter_enabled" type="checkbox" checked><span>轨迹小幅浮动</span><strong id="jitter-readout">3.0 m</strong></label><input id="jitter_m" name="jitter_m" type="range" min="0" max="3" step="0.1" value="3" aria-label="轨迹浮动上限，最大3米"><div class="slider-ticks"><span>0 m</span><span>最大 3 m</span></div><p>前方 ±50°、最多3米；边界与转弯处自动收缩。</p></div>
+              </div>
+              <div class="toggle-grid"><label class="toggle-option"><span><strong>自动开始</strong><small>进入准备页后自动起跑</small></span><input id="auto_start" name="auto_start" type="checkbox" checked><span class="switch" aria-hidden="true"></span></label><label class="toggle-option"><span><strong>自动结束</strong><small>走完计划且达标后请求保存</small></span><input id="auto_finish" name="auto_finish" type="checkbox" checked><span class="switch" aria-hidden="true"></span></label></div>
+              <div class="target-summary"><svg class="icon"><use href="#i-flag"/></svg><span id="target-summary">目标 2.05 公里 · 配速 6′00″ · 3 个点位，含 1 个必经点</span></div>
+              <details class="advanced-settings"><summary>路径与高级设置<span class="summary-chevron" aria-hidden="true"></span></summary><div class="advanced-content">
+                <div id="sports-path-fields"><label class="field"><span>五点路线文件</span><input class="path-input" id="route_path" name="route_path" type="text" value=".sports-world-route.json" spellcheck="false" placeholder=".sports-world-route.json"><small id="route-path-hint">点位刷新或起点改变后，需要重新校准。</small></label><label class="field"><span>校园道路文件</span><input class="path-input" id="road_path" name="road_path" type="text" value="data/campus-example.geojson" spellcheck="false" placeholder="data/campus-example.geojson"><small>使用本地 GeoJSON 道路与障碍数据；缺路或不可达时不会改走直线。</small></label><label class="field"><span>运动世界 APK 路径</span><input class="path-input" id="apk_path" name="apk_path" type="text" spellcheck="false" placeholder="请输入 APK 的本机完整路径"><small>用于读取校准图标，文件保留在本机。</small></label><p class="field-explanation">运动世界起点以模拟器当前的虚拟 GPS 为准。</p></div>
+                <div class="form-grid" id="start-coordinate-fields" hidden><label class="field"><span>起始纬度（可选）</span><input id="start_lat" name="start_lat" type="number" min="-90" max="90" step="any" placeholder="使用默认起点"></label><label class="field"><span>起始经度（可选）</span><input id="start_lon" name="start_lon" type="number" min="-180" max="180" step="any" placeholder="使用默认起点"></label></div>
+                <label class="check-option"><input id="skip_check" name="skip_check" type="checkbox"><span><strong>跳过启动前环境自检</strong><small>已确认环境正常时使用。</small></span></label>
+              </div></details>
+            </fieldset>
+          </form>
+        </section>
+
+        <section class="panel tools-panel" aria-labelledby="tools-title"><div class="panel-header"><div><h2 id="tools-title">任务工具</h2><p>每次执行一个任务，输出会显示在实时日志中。</p></div><span class="subtle-badge">按需执行</span></div><div class="tool-grid">
+          <button class="tool-button" type="button" data-action="check" disabled><span class="tool-icon"><svg class="icon"><use href="#i-shield"/></svg></span><span><strong>环境自检</strong><small>检查应用、定位和设备环境</small></span></button>
+          <button class="tool-button" type="button" data-action="read-state" disabled><span class="tool-icon"><svg class="icon"><use href="#i-eye"/></svg></span><span><strong>读取状态</strong><small>读取 App 里程、用时与打卡数</small></span></button>
+          <button class="tool-button" type="button" data-action="sensor-test" id="sensor-test-button" disabled><span class="tool-icon"><svg class="icon"><use href="#i-activity"/></svg></span><span><strong>传感器自检</strong><small>非记录页测试 8 周期，不创建记录</small></span></button>
+          <button class="tool-button" type="button" data-action="prepare-route" id="prepare-button" disabled><span class="tool-icon orange-icon"><svg class="icon"><use href="#i-pin"/></svg></span><span><strong>校准路线</strong><small>起跑前探测地图并恢复定位</small></span></button>
+          <button class="tool-button" type="button" data-action="offline" disabled><span class="tool-icon"><svg class="icon"><use href="#i-flask"/></svg></span><span><strong id="offline-action-title">道路离线验证</strong><small id="offline-action-description">先规划当前参数路线；不控制设备</small></span></button>
+        </div><p class="tool-note sensor-test-note" id="sensor-test-note">传感器自检只在已知非记录页执行：不点击 GO、不修改 GPS、不创建或结束跑步记录。请查看日志中的独立观察、NORMAL 模式及基线恢复证据；API 回执不代表恢复成功。</p><p class="tool-note" id="calibration-note">路线校准只在未记录的校园跑准备页执行，向北、向西各探测约 20 米后恢复原定位。</p></section>
+      </div>
+
+      <div class="right-column">
+        <section class="panel route-panel" id="route-panel" aria-labelledby="route-title">
+          <div class="panel-header"><div><h2 id="route-title">五点校准快照</h2><p>只显示已校准点位；道路路线见完整规划图。</p></div><span class="route-status" id="route-status">等待读取</span></div>
+          <div class="route-warning" id="route-warning" hidden role="status"></div>
+          <div class="route-canvas" id="route-canvas">
+            <svg id="route-svg" viewBox="0 0 440 320" role="img" aria-label="文件中保存的校准点位；不是设备当前 GPS" hidden></svg>
+            <div class="route-empty" id="route-empty"><svg class="icon"><use href="#i-route"/></svg><strong id="route-empty-title">还没有可用路线</strong><span id="route-empty-description">在校园跑准备页完成五点校准。</span></div>
+          </div>
+          <div class="route-legend" id="route-legend" hidden><span><i class="legend-origin"></i>校准时起点</span><span><i class="legend-mandatory"></i>必经点</span><span><i class="legend-ordinary"></i>普通点</span></div>
+          <div class="route-detail" id="route-detail" hidden>选择图中的点位，可查看校准时坐标。</div>
+          <ol class="route-point-list" id="route-point-list"></ol>
+          <div class="route-reference">
+            <div><span id="route-origin-label">校准时起点</span><code id="route-origin-value">尚未保存</code></div>
+            <p>这是文件中保存的位置，不是模拟器当前 GPS。</p>
+            <div><span>当前设备 GPS</span><span class="not-read">本页面未读取</span></div>
+            <div><span id="route-time-label">校准时间</span><span id="route-time-value">—</span></div>
+          </div>
+          <div class="route-file" id="route-file">.sports-world-route.json</div>
+        </section>
+
+        <section class="panel offline-panel" id="offline-panel" aria-labelledby="offline-title"><div class="panel-header"><div><h2 id="offline-title">道路离线验证</h2><p id="report-description">使用当前完整道路计划进行离线验证；不会操作设备，也不能替代 App 实测。</p></div><span class="report-status" id="report-status">尚无报告</span></div><div class="report-context" id="report-context" hidden><span id="report-kind">道路执行模型</span><strong id="report-currentness">报告参数待确认</strong><p id="report-context-note"></p></div><div class="offline-empty" id="offline-empty"><svg class="icon"><use href="#i-flask"/></svg><span>先规划完整路线，再手动执行道路离线验证。</span></div><div class="offline-results" id="offline-results" hidden><div class="report-headline"><strong id="report-count">0 / 0</strong><span id="report-summary-label">道路执行场景通过</span></div><div class="report-row-list" id="report-row-list"></div></div></section>
+      </div>
+    </div>
+
+    <section class="log-panel" id="logs" aria-labelledby="logs-title"><div class="log-header"><div class="log-title"><svg class="icon"><use href="#i-terminal"/></svg><h2 id="logs-title">实时日志</h2><span id="log-live-label">等待任务</span></div><div class="log-toolbar"><label class="auto-scroll-option"><input id="auto-scroll" type="checkbox" checked>自动滚动</label><button type="button" class="log-tool" id="download-logs" aria-label="下载当前日志"><svg class="icon"><use href="#i-download"/></svg><span>下载</span></button><button type="button" class="log-tool" id="clear-logs" aria-label="清空当前日志视图"><svg class="icon"><use href="#i-trash"/></svg><span>清空视图</span></button></div></div><div class="log-output" id="log-output" role="log" aria-live="off" aria-label="任务输出"><div class="log-empty" id="log-empty"><span class="terminal-prompt">›_</span><span>任务启动后，输出会实时显示在这里。</span></div></div><div class="log-footer"><span id="log-counter">0 行</span><span id="log-refresh">每秒刷新 · UTF-8</span></div></section>
+    <footer class="page-footer"><span>SPORTSWORLD CONSOLE <span class="footer-separator">/</span> 本机运行</span><span id="project-path">正在读取项目工作空间…</span></footer>
+    </div>
+    <section class="about-view" id="about-view" aria-labelledby="about-title" hidden>
+      <div class="panel about-hero" id="about"><div class="about-kicker">OPEN SOURCE / LOCAL CONSOLE</div><h2 id="about-title">运动世界校园跑控制台</h2><p>面向运动世界 7.4.01 的本地适配分支，提供道路规划与任务控制；默认保留原 shake 方式，DI 注入为可选实验通道。</p><div class="about-release"><span>版本</span><strong id="about-version">等待后端版本</strong><span class="subtle-badge">实验性预发布</span></div><div class="about-project-links"><a id="about-repository" href="https://github.com/xiyuchengxu/budao-lepao" target="_blank" rel="noopener noreferrer">xiyuchengxu/budao-lepao <span aria-hidden="true">↗</span></a><a id="about-upstream" href="https://github.com/wmuj/budao-lepao" target="_blank" rel="noopener noreferrer">原作 wmuj/budao-lepao <span aria-hidden="true">↗</span></a></div></div>
+      <article class="panel about-update-panel" aria-labelledby="update-title"><div class="panel-header"><div><h2 id="update-title">检查更新 <span class="subtle-badge" id="update-status">尚未检查</span></h2><p>每次打开控制台自动检查一次 fork 的公开 GitHub Release；切换页面与任务轮询不会重复检查。</p></div><button type="button" class="button compact-button" id="update-check-button" disabled>检查更新</button></div><dl class="update-details"><div><dt>当前版本</dt><dd id="update-current-version">等待后端版本</dd></div><div><dt>最新版本</dt><dd id="update-latest-version">—</dd></div><div><dt>最后检查</dt><dd id="update-checked-at">尚未检查</dd></div></dl><p class="update-message" id="update-message" role="status">等待本地服务就绪后检查，检查失败不会影响运行控制。</p><div class="update-links"><a class="button compact-button" id="update-release-link" target="_blank" rel="noopener noreferrer" hidden>查看发布页</a><a class="button compact-button" id="update-download-link" target="_blank" rel="noopener noreferrer" hidden>下载更新 ZIP</a></div><p class="update-manual-note">下载后请手动解压到新目录并按说明保留自己的配置；不会自动安装、覆盖程序或修改本地配置。</p><details class="update-notes"><summary>发布说明</summary><pre id="update-notes">尚无发布说明。</pre></details></article>
+      <div class="about-grid"><article class="panel about-card"><span class="about-card-index">01 / CHANGES</span><h3>这个分支做了什么</h3><ul><li>适配运动世界随机五点校园跑、原生页面读取与结束确认。</li><li>支持校园道路、建筑避障和手动全程打点，分开展示打卡、接路与道路补距。</li><li>保留原 shake 方式，DI 注入作为可选实验；支持自定义步频目标及非记录页传感器自检。</li><li>把“记录已结束”和“成绩提交待核对”分开显示。</li></ul></article><article class="panel about-card"><span class="about-card-index">02 / CREDIT</span><h3>致谢与许可</h3><p>本分支基于 wmuj/budao-lepao。感谢原作者 wmuj 的公开实现；保留原作者署名与 MIT 许可。</p><p class="about-license" id="about-license">MIT License · Copyright © 2026 wmuj</p><p>开源代码与实验结果不构成校园成绩或 App 服务端接收的保证。</p></article></div>
+      <article class="panel about-card about-guide" id="about-guide"><span class="about-card-index">03 / QUICK START</span><h3>简要使用流程</h3><ol><li><strong>准备应用。</strong>手动登录并停留在校园跑非记录页，选择正确实例与传感器通道。</li><li><strong>先做传感器自检。</strong>观察 8 周期测试和日志，核对独立传感器证据、NORMAL 模式与基线恢复；自检不会创建记录。</li><li><strong>校准并规划。</strong>读取当前点位，选择自动或手动整条路线，显式规划后执行道路离线验证。</li><li><strong>核对参数后再运行。</strong>“启动运行”会创建实际记录；控制程序退出或停止后，仍须在 App 核对提交、保存及成绩。</li></ol></article>
+      <article class="panel about-card about-boundaries"><span class="about-card-index">04 / TEST BOUNDARIES</span><h3>测试边界</h3><p>DI 已在受控 MuMu Android 12 短测中，由独立观察确认 130 附近的传感器周期交付。此结果不代表其他实例、长时运行或 App 实际计步；尚未以创建真实跑步记录的方式验收。</p><p>程序请求频率、传感器事件与 App 平均步频是不同读数；App 平均步频及最终成绩以 App 为准。高频 shake 请求可能被忽略。</p><p>道路离线验证只检查几何和输出模型，不证明真实校园通行状态、系统定位交付或服务端成绩。模式恢复必须有读回与基线观察证据，不能仅凭注入 API 返回成功。</p></article>
+    </section>
+  </main>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

@@ -3,6 +3,17 @@ __pycache__/
 *.py[cod]
 *$py.class
 *.pytest_cache/
+.venv/
+.sports-world-route.json
+sports_world_live_*.txt
+.offline-reports/
+.webui/
+dist/
+.release-staging/
+.release-work/
+data/*-campus.geojson
+data/*-private.geojson
+data/*-local.geojson
 
 # OS / Editor files
 .DS_Store
@@ -55,4 +66,14 @@ afternoon_run_*.log
 campus.osm
 .env
 config.json
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+*.jks
+*.dpapi
+*.har
+*.pcap
+*.pcapng
 yunyundong_config.json

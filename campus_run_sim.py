@@ -148,7 +148,7 @@ def run_case(title, cps, idle_s):
 
     cr.time = clock
     runner = cr.CampusRunner(client, pace_min_km=6.0, target_km=2.05, cp_needed=2,
-                             log=lambda *_: None, watcher=False, source="xml")
+                             log=lambda *_: None, watcher=False, source="xml", sensor_mode="shake")
     runner.feeder = FakeFeeder()
     app.t0 = clock.t - idle_s
     runner.run()

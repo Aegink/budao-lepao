@@ -13,32 +13,52 @@ MuMu 默认加速度计恒为 9.81 -> 0 步 + 静止 -> 必被抓。
 实测可行的注入方式只有"摇一摇"，它会让加速度计产生
 9.8 -> 31 -> 48 -> 21 -> 38 -> 11 的完整波形（约 500ms），正好判为 1 步。
 
-重要限制（已实测）：
-  * MuMu 的 shake 是"摇窗口"动画，没有纯传感器版本；窗口隐藏后依然生效。
-  * MuMu 固定 576ms 动画，且每 ~655ms 才消化一次请求。
-    发得比这快只会让请求排队，窗口会一直抖下去（这是之前"App 白屏"的根因）。
-    因此这里把步频硬性限制在安全上限内，保证队列不堆积。
-
-安全上限: 60 / 0.70s ≈ 85 步/分
+历史测试曾观察到 shake 动画和请求排队；该结果不作为当前设备固定上限。
+程序允许45～200次/分的请求，实际接受频率以设备实测为准。
+调度使用单调时钟且不追帧，实际发出请求的间隔至少0.30秒；
+这不保证设备接受每个请求，也不把成功发送请求数当作 App 实测步数。
 """
 import random
 import threading
 import time
 
-# 实测 MuMu 单次 shake 处理耗时 ~655ms；取 700ms 留余量
-MIN_SHAKE_INTERVAL_S = 0.70
-MAX_CADENCE = 84
+# 程序请求频率上限；设备接受能力由独立实测确认。
+MIN_SHAKE_INTERVAL_S = 0.30
+MAX_CADENCE = 200
 MIN_CADENCE = 45
+MAX_REQUESTED_CADENCE = 200
+
+
+def validate_cadence_request(cadence):
+    """None selects automatic; a custom target is distinct from output limits."""
+    if cadence is not None and (type(cadence) is not int or not MIN_CADENCE <= cadence <= MAX_REQUESTED_CADENCE):
+        raise ValueError("自定义步频必须为 45～200 的整数，或留空使用自动步频")
+    return cadence
+
+
+def cadence_capability():
+    return {"channel": "mumu-shake", "custom_min_spm": MIN_CADENCE,
+            "custom_max_spm": MAX_REQUESTED_CADENCE, "output_cap_spm": MAX_CADENCE,
+            "min_interval_s": MIN_SHAKE_INTERVAL_S,
+            "cap_reason": "程序请求上限200，实际接受频率以设备实测为准"}
+
+
+def cadence_metadata(cadence, speed_kmh):
+    requested = validate_cadence_request(cadence)
+    target = cadence_for_speed(speed_kmh) if requested is None else requested
+    effective = max(MIN_CADENCE, min(MAX_CADENCE, target))
+    return {"mode": "automatic" if requested is None else "custom", "requested_spm": target,
+            "effective_spm": effective, "limited": target != effective}
 
 
 def cadence_for_speed(speed_kmh):
-    """由配速推步频，并夹到 MuMu 能稳定消化的范围内。"""
+    """由配速推请求目标，并夹到程序请求范围内。"""
     c = 128.0 + speed_kmh * 5.0
     return int(max(MIN_CADENCE, min(MAX_CADENCE, c)))
 
 
 class StepFeeder(threading.Thread):
-    """后台线程：按安全步频触发 shake，一次 shake = 一步。"""
+    """按有间隔的频率发送 shake；steps 不是 App 实测步数。"""
 
     _instances = 0
     _guard = threading.Lock()
@@ -46,7 +66,8 @@ class StepFeeder(threading.Thread):
     def __init__(self, gateway, cadence=80, logger=print, start_delay=0.0):
         super().__init__(daemon=True)
         self.gateway = gateway
-        self.cadence = max(MIN_CADENCE, min(MAX_CADENCE, int(cadence)))
+        self.requested_cadence = int(cadence)
+        self.cadence = max(MIN_CADENCE, min(MAX_CADENCE, self.requested_cadence))
         self.log = logger
         self.start_delay = start_delay
         self._stop = threading.Event()
@@ -73,7 +94,8 @@ class StepFeeder(threading.Thread):
         return self._paused.is_set()
 
     def set_cadence(self, cadence):
-        self.cadence = max(MIN_CADENCE, min(MAX_CADENCE, int(cadence)))
+        self.requested_cadence = int(cadence)
+        self.cadence = max(MIN_CADENCE, min(MAX_CADENCE, self.requested_cadence))
 
     @property
     def interval(self):
@@ -81,13 +103,13 @@ class StepFeeder(threading.Thread):
 
     def run(self):
         if self.start_delay > 0:
-            self._stop.wait(self.start_delay)
-        next_at = time.time()
+            if self._stop.wait(self.start_delay):
+                return
         while not self._stop.is_set():
             if self._paused.is_set():
                 self._stop.wait(0.1)
-                next_at = time.time()
                 continue
+            dispatched_at = time.monotonic()
             try:
                 self.gateway.shake()
                 self.steps += 1
@@ -95,11 +117,7 @@ class StepFeeder(threading.Thread):
                 self.failures += 1
                 if self.failures <= 3 or self.failures % 20 == 0:
                     self.log("步数脉冲失败 #%d: %s" % (self.failures, exc))
-            iv = self.interval * (1.0 + random.uniform(-0.02, 0.02))
-            next_at += iv
-            sleep_s = next_at - time.time()
-            if sleep_s > 0:
-                time.sleep(sleep_s)
-            elif sleep_s < -0.35:
-                # 落后太多说明被别的东西挤了，重新对齐，避免追帧式连发
-                next_at = time.time()
+            iv = max(MIN_SHAKE_INTERVAL_S, self.interval * (1.0 + random.uniform(-0.02, 0.02)))
+            # Anchor each delay to the actual dispatch, never to an old ideal
+            # schedule. Host stalls must not create catch-up bursts in MuMu.
+            self._stop.wait(max(0.0, dispatched_at + iv - time.monotonic()))

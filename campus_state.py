@@ -11,10 +11,12 @@ DUMP_PATH = "/sdcard/codex-lepao-run.xml"
 
 class RunState:
     __slots__ = ("distance_m", "elapsed_s", "punched", "point_text",
-                 "cp_name", "cp_dist_m", "pending_m", "control")
+                 "cp_name", "cp_dist_m", "pending_m", "control",
+                 "mandatory_punched", "mandatory_total")
 
     def __init__(self, distance_m=0.0, elapsed_s=0, punched=0, point_text="",
-                 cp_name="", cp_dist_m=None, pending_m=None, control=""):
+                 cp_name="", cp_dist_m=None, pending_m=None, control="",
+                 mandatory_punched=None, mandatory_total=None):
         self.distance_m = distance_m
         self.elapsed_s = elapsed_s
         self.punched = punched
@@ -23,6 +25,8 @@ class RunState:
         self.cp_dist_m = cp_dist_m
         self.pending_m = pending_m
         self.control = control
+        self.mandatory_punched = mandatory_punched
+        self.mandatory_total = mandatory_total
 
     @property
     def avg_pace_s(self):
@@ -43,10 +47,11 @@ class RunState:
             tgt = "待分配(%.0fm)" % self.pending_m
         else:
             tgt = self.point_text or "-"
-        return "%.2fkm %02d:%02d:%02d 均速%s 打卡%d 目标:%s" % (
+        mandatory = " 必经点%s/%s" % (self.mandatory_punched, self.mandatory_total) if self.mandatory_punched is not None else ""
+        return "%.2fkm %02d:%02d:%02d 均速%s 打卡%d%s 目标:%s" % (
             self.distance_m / 1000.0, self.elapsed_s // 3600,
             self.elapsed_s % 3600 // 60, self.elapsed_s % 60, pace_txt,
-            self.punched, tgt)
+            self.punched, mandatory, tgt)
 
 
 def _text_map(xml: str) -> dict:
