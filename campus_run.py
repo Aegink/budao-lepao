@@ -1108,7 +1108,7 @@ class CampusRunner:
         self._check_cancel()
         self._log_cadence()
         if self.road_plan is not None:
-            self.log("道路模式：%s；计划 %.1f 米；GPS 浮动上限 %.1f 米；达标前沿同一扩展环补足。" % (
+            self.log("道路模式：%s；计划 %.1f 米；GPS 浮动上限 %.1f 米；达标前沿备用延长路线补足。" % (
                 self.road_plan.mode, self.road_plan.planned_distance_m, self.jitter_m))
         if self.auto_start:
             self.auto_start_if_needed()

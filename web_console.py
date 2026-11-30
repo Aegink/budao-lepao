@@ -1,7 +1,7 @@
 """Local browser console for the existing campus-running command line tools.
 
-Only explicit POST actions launch a child process. Opening or polling the console
-does not discover devices, connect ADB, change GPS, or start a recording.
+Child processes are launched by explicit POST actions or saved schedules.
+Reading or polling the console has no device side effects.
 """
 from __future__ import annotations
 
@@ -28,6 +28,8 @@ from urllib.parse import parse_qs, unquote, urlsplit
 import uuid
 import webbrowser
 
+from web_schedules import ScheduleStore
+
 
 PROJECT_DIR = Path(__file__).resolve().parent
 CONSOLE_ID = "sports-world-console"
@@ -38,7 +40,7 @@ BUILD_FILES = tuple(sorted((
     "app_profiles.py", "campus_run.py", "campus_run_sim.py", "campus_state.py",
     "screen_state.py", "sports_world.py", "sports_world_follow.py",
     "sports_world_prepare.py", "sports_world_route.py", "sports_world_vision.py",
-    "web_console.py", "web_launcher.py", "campus_road_planner.py", "web_road_plans.py",
+    "web_console.py", "web_launcher.py", "campus_road_planner.py", "web_road_plans.py", "web_schedules.py",
     "project_info.py", "project_updates.py", "data/campus-example.geojson", "lepao/__init__.py", "lepao/autolink.py",
     "lepao/geo.py", "lepao/location_guard.py", "lepao/mumu.py", "lepao/routes.py",
     "lepao/sensors.py", "lepao/sensor_injection.py", "lepao/sim.py", "lepao/startup_location.py", "lepao/track.py",
@@ -52,6 +54,8 @@ MAX_JSON_BYTES = 32 * 1024
 MAX_REPORT_BYTES = 512 * 1024
 LOCAL_ZONE = timezone(timedelta(hours=8))
 ACTIONS = frozenset(("run", "check", "read-state", "prepare-route", "offline", "sensor-test"))
+SCHEDULE_POLL_SECONDS = 0.25
+SCHEDULE_MAX_GAP_SECONDS = 5
 CONFIG_FIELDS = frozenset((
     "app", "vm_index", "pace", "km", "cps", "mandatory_cps", "auto_start",
     "auto_finish", "skip_check", "start_lat", "start_lon", "apk_path", "route_path",
@@ -340,7 +344,7 @@ class Job:
 
 
 class ConsoleState:
-    """Own exactly one explicitly launched child and a bounded UTF-8 log stream."""
+    """Own at most one child, the saved schedules, and a bounded log stream."""
 
     def __init__(self, project_dir=PROJECT_DIR, *, popen_factory=None, stop_grace=18.0):
         self.project_dir = Path(project_dir).resolve()
@@ -349,6 +353,7 @@ class ConsoleState:
                          "project_path": str(self.project_dir), "pid": os.getpid()}
         self.runtime_dir = self.project_dir / ".webui"
         self.config_path = self.runtime_dir / "config.json"
+        self.schedules = ScheduleStore(self.runtime_dir / "schedules.json")
         self.route_records = {}
         venv_python = self.project_dir / ".venv" / "Scripts" / "python.exe"
         self.python = str(venv_python if venv_python.is_file() else Path(sys.executable))
@@ -633,6 +638,7 @@ class ConsoleState:
             result = {"job": self._job_snapshot(), "logs": [dict(row) for row in self.logs if row["seq"] > after],
                       "cursor": self.cursor, "metrics": dict(self.metrics),
                       "logs_truncated": bool(self.logs and after and after < self.logs[0]["seq"] - 1)}
+            result.update(self._schedule_snapshot())
             cadence_config = self.job.config if self.job is not None and self.job.status in ("running", "stopping") else config
             result.update(self.cadence_response(cadence_config))
         result["route"] = read_route(self.project_dir, config)
@@ -653,7 +659,70 @@ class ConsoleState:
                             "repository_url": PROJECT_URL, "upstream_url": UPSTREAM_URL, "license": LICENSE},
                 "update": get_update_status(),
                 "status": status, "route": status["route"], "road_plan": status["road_plan"],
-                "offline_report": status["offline_report"]}
+                "offline_report": status["offline_report"], "schedules": status["schedules"],
+                "schedule_error": status["schedule_error"]}
+
+    def _schedule_snapshot(self):
+        try:
+            return {"schedules": self.schedules.snapshot(), "schedule_error": None}
+        except (OSError, ValueError) as exc:
+            return {"schedules": [], "schedule_error": f"无法读取本地定时任务：{exc}"}
+
+    def change_schedule(self, data):
+        with self.lock:
+            self._require_open()
+            now = datetime.now().astimezone()
+            try:
+                if set(data) == {"time", "action", "config"}:
+                    config = validate_config(data["config"], self.config)
+                    self.schedules.add(data["time"], data["action"], config, now)
+                elif set(data) == {"id", "enabled"}:
+                    self.schedules.set_enabled(data["id"], data["enabled"], now)
+                elif set(data) == {"id", "delete"} and data["delete"] is True:
+                    self.schedules.delete(data["id"])
+                else:
+                    raise ConsoleError("定时任务请求格式无效")
+                return {"ok": True, "schedules": self.schedules.snapshot()}
+            except ConsoleError:
+                raise
+            except ValueError as exc:
+                raise ConsoleError(str(exc)) from exc
+            except OSError as exc:
+                raise ConsoleError(f"无法保存本地定时任务：{exc}", 500) from exc
+
+    def dispatch_schedules(self, now, *, expired=False):
+        """Claim due tasks while holding the same lock as manual job launches."""
+        if not self.lock.acquire(blocking=False):
+            return False
+        try:
+            if self.closing:
+                return True
+            try:
+                due = self.schedules.claim_due(now)
+            except (OSError, ValueError) as exc:
+                self._log(f"无法读取或更新定时任务：{exc}", "error")
+                return True
+            for task in due:
+                if expired:
+                    result, message = "skipped", "后台忙碌，已错过本次启动时间"
+                else:
+                    try:
+                        self.start_job(task["action"], task["config"], scheduled=True)
+                        result, message = "started", "已启动，执行结果请查看实时日志。"
+                    except ConsoleError as exc:
+                        result = "skipped" if exc.status < 500 else "failed"
+                        message = str(exc)
+                    except Exception as exc:
+                        result, message = "failed", f"启动失败：{exc}"
+                self._log(f"定时任务 {now:%H:%M} ({task['action']})：{message}",
+                          {"started": "info", "skipped": "warning", "failed": "error"}[result])
+                try:
+                    self.schedules.finish(task["id"], task["date"], result, message)
+                except (OSError, ValueError) as exc:
+                    self._log(f"无法保存定时任务结果：{exc}", "error")
+            return True
+        finally:
+            self.lock.release()
 
     @staticmethod
     def cadence_response(config):
@@ -721,18 +790,19 @@ class ConsoleState:
             self.closing = True
             return {"ok": True, "shutting_down": True, **self.identity}
 
-    def start_job(self, action, value):
+    def start_job(self, action, value, *, scheduled=False):
         with self.lock:
             self._require_open()
             if self.planning:
                 raise ConsoleError("正在规划完整路线，请等待完成后再启动任务", 409)
             if self.job is not None and self.job.status in ("running", "stopping"):
                 raise ConsoleError("已有任务正在执行，请等待完成或先停止", 409)
-            config = validate_config(value, self.config)
+            config = validate_config(value, self.defaults if scheduled else self.config)
             identifier = uuid.uuid4().hex
             stop_file = self.runtime_dir / "jobs" / (identifier + ".stop") if action != "offline" else None
             command = self.build_command(action, config, stop_file)
-            self.save_config(config)
+            if not scheduled:
+                self.save_config(config)
             if stop_file is not None:
                 stop_file.parent.mkdir(parents=True, exist_ok=True)
             if action == "prepare-route":
@@ -875,6 +945,8 @@ class ConsoleServer(ThreadingHTTPServer):
         if address[0] not in ("127.0.0.1", "localhost"):
             raise ValueError("Web 控制台仅允许绑定本机回环地址")
         self.state = state
+        self._schedule_observation = None
+        self._schedule_pending = None
         super().__init__(address, ConsoleHandler)
         try:
             # Bind before recovery mutates persistent calibration state. A
@@ -891,6 +963,27 @@ class ConsoleServer(ThreadingHTTPServer):
             # share a listening address. Exclusive ownership must precede bind.
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         super().server_bind()
+
+    def service_actions(self):
+        # serve_forever calls this even without a browser. Observe a clock
+        # transition before dispatching so restart, sleep and clock jumps do
+        # not trigger entries whose time has already passed.
+        tick = time.monotonic()
+        previous = self._schedule_observation
+        if previous is not None and tick - previous[0] < SCHEDULE_POLL_SECONDS:
+            return
+        now = datetime.now().astimezone()
+        self._schedule_observation = (tick, now)
+        if (previous is None or tick - previous[0] >= SCHEDULE_MAX_GAP_SECONDS
+                or not 0 < now.timestamp() - previous[1].timestamp() < SCHEDULE_MAX_GAP_SECONDS):
+            self._schedule_pending = None
+            return
+        minute = now.replace(second=0, microsecond=0)
+        expired = now.second >= SCHEDULE_MAX_GAP_SECONDS
+        if minute != previous[1].replace(second=0, microsecond=0):
+            self._schedule_pending = None if expired else minute
+        if self._schedule_pending == minute and self.state.dispatch_schedules(now, expired=expired):
+            self._schedule_pending = None
 
 
 class ConsoleHandler(BaseHTTPRequestHandler):
@@ -1022,6 +1115,10 @@ class ConsoleHandler(BaseHTTPRequestHandler):
                     raise ConsoleError("保存请求仅接受 config")
                 config = self.state.save_config(data["config"])
                 return self._json({"ok": True, "config": config, **self.state.cadence_response(config)})
+            if path == "/api/schedules":
+                if not self.headers.get("Origin"):
+                    raise ConsoleError("定时任务需要本机控制台 Origin", 403)
+                return self._json(self.state.change_schedule(data))
             if path == "/api/update-check":
                 if data:
                     raise ConsoleError("更新检查不接受额外参数")

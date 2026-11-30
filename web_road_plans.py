@@ -179,11 +179,12 @@ def _basic_plan(plan, config):
         raise ValueError("缓存道路计划元数据与配置不一致")
     path, loop = plan.get("path"), plan.get("extension_loop")
     if (not isinstance(path, (list, tuple)) or len(path) < 2
-            or not isinstance(loop, (list, tuple)) or len(loop) < 4
+            or not isinstance(loop, (list, tuple)) or len(loop) < 3
             or any(not _coordinate(point) for point in (*path, *loop))
             or not _coordinate(plan.get("origin"))
             or list(path[0]) != list(plan["origin"])
-            or list(path[-1]) != list(loop[0]) or list(loop[0]) != list(loop[-1])):
+            or list(path[-1]) != list(loop[0]) or list(loop[0]) != list(loop[-1])
+            or all(list(point) == list(loop[0]) for point in loop[1:])):
         raise ValueError("缓存道路折线无效或不连续")
     checkpoints = plan.get("checkpoints")
     manual = config["planning_method"] == "manual"

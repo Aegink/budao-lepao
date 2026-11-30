@@ -166,10 +166,47 @@ class RoadPlanningTests(PlanningFixture, unittest.TestCase):
         self.assertTrue(any("已丢弃 1" in message for message in plan.warnings))
         self.assertFalse(plan.safety.segment_allowed(position(-100, 0), position(100, 0)))
 
-    def test_dead_end_network_cannot_fabricate_a_closed_mileage_loop(self):
+    def test_dead_end_network_can_fill_distance_by_retracing_the_road(self):
         self.write_network(network(building=False, roads=[road(((-150, -100), (150, -100)))]))
-        with self.assertRaisesRegex(ValueError, "闭合补程环路"):
-            self.plan(count=1, target_m=500)
+        for mode in ("roads_only", "obstacle_avoidance"):
+            with self.subTest(mode=mode):
+                plan = plan_road_route(prepared(), self.network_path, count=1, target_m=500, mode=mode)
+                self.assertAlmostEqual(plan.planned_distance_m, 500, places=4)
+                for end in (position(-150, -100), position(150, -100)):
+                    self.assertTrue(any(haversine(*point, *end) < 0.01 for point in plan.path))
+                self.assertEqual(plan.extension_loop[0], plan.extension_loop[-1])
+                self.assertTrue(all(plan.road_safety.segment_allowed(a, b)
+                                    for a, b in zip(plan.extension_loop, plan.extension_loop[1:])))
+                self.assertEqual(RoadPlan.from_json(plan.to_json()).to_json(), plan.to_json())
+
+    def test_adjacent_short_loops_use_the_larger_outer_perimeter(self):
+        self.write_network(network(building=False, roads=[
+            road(((0, 0), (100, 0))),
+            road(((0, 0), (0, 100), (100, 100), (100, 0))),
+            road(((0, 0), (0, -100), (100, -100), (100, 0))),
+        ]))
+        plan = self.plan(prepared(start=(0, 0)), count=0, target_m=650)
+        perimeter = ((0, -100), (100, -100), (100, 100), (0, 100), (0, -100))
+        self.assertAlmostEqual(path_length(plan.extension_loop), path_length([position(*p) for p in perimeter]), delta=0.05)
+        self.assertAlmostEqual(plan.planned_distance_m, 650, places=4)
+        for corner in ((0, 100), (100, 100), (0, -100), (100, -100)):
+            self.assertTrue(any(haversine(*point, *position(*corner)) < 0.01 for point in plan.path))
+
+    def test_longer_run_can_add_a_dead_end_to_an_outer_loop(self):
+        self.write_network(network(building=False, roads=[
+            road(((-100, -100), (100, -100), (100, 100), (-100, 100), (-100, -100))),
+            road(((100, -60), (185, -60))),
+        ]))
+        ring = ((-100, -100), (100, -100), (100, 100), (-100, 100), (-100, -100))
+        ring_length = path_length([position(*p) for p in ring])
+        branch_length = haversine(*position(100, -60), *position(185, -60))
+        short = self.plan(count=0, target_m=600)
+        self.assertAlmostEqual(path_length(short.extension_loop), ring_length, delta=0.05)
+        long = self.plan(count=0, target_m=950)
+        turn = next(i for i, point in enumerate(long.path) if haversine(*point, *position(185, -60)) < 0.01)
+        self.assertEqual(long.path[turn - 1], long.path[turn + 1])
+        self.assertAlmostEqual(long.planned_distance_m, 950, places=4)
+        self.assertAlmostEqual(path_length(long.extension_loop), ring_length + 2 * branch_length, delta=0.05)
 
     def test_safe_small_road_loop_remains_usable_when_no_larger_loop_exists(self):
         self.write_network(network(roads=[road(((-10, -110), (10, -110), (10, -90),

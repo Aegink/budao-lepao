@@ -6,6 +6,7 @@
   const state = { token: null, connected: false, pending: false, planning: false, cursor: 0, job: { status: "idle" }, metrics: {}, route: null, roadPlan: null, report: null, config: null, logs: [], dirty: false, routeSignature: "", roadSignature: "", reportSignature: "", selectedPoint: null, lastJitter: 3, roadCamera: { zoom: 1, x: 0, y: 0 }, polling: false, toastTimer: null };
   Object.assign(state, { manualPoints: [], manualHistory: [], manualEditing: false, manualSelected: null, manualDirty: false, manualListSignature: "", roadProjection: null, suppressMapClick: false, capabilities: null, view: "console" });
   Object.assign(state, { projectVersion: "等待后端版本", update: null, updateChecking: false, updateAutoRequested: false, updateError: false, updateAttemptedAt: null });
+  Object.assign(state, { schedules: null, scheduleChecked: false, schedulePending: false, scheduleError: null, scheduleRequestError: "", scheduleSignature: "" });
   const activeStates = new Set(["running", "starting", "stopping"]);
   const actions = { run: "路线运行", check: "环境自检", "read-state": "状态读取", "prepare-route": "路线校准", offline: "离线验证", "sensor-test": "传感器自检" };
   const scenarioNames = { "normal_read_1.65s": "正常读取 · 1.65 秒", "slow_read_3s": "慢读取 · 3 秒", "late_takeover_60s": "延后接管 · 60 秒", "gps_bias_1.3m_lag_1s": "GPS 偏差与滞后", "missing_6s_recovery": "短暂失读后恢复", prolonged_missing: "持续失读时停止", pause_10s_resume: "暂停 10 秒后恢复", app_withholds_checkpoint: "未确认打卡时停止" };
@@ -51,7 +52,7 @@
   function viewFromLocation() {
     const anchor = String(window.location?.hash || "#overview").slice(1);
     if (["about", "about-guide"].includes(anchor)) setView("about", anchor, false);
-    else setView("console", ["overview", "parameters", "logs"].includes(anchor) ? anchor : "overview", false);
+    else setView("console", ["overview", "parameters", "schedule", "logs"].includes(anchor) ? anchor : "overview", false);
   }
   function renderProjectInfo(project = {}) {
     const version = String(project.version || "");
@@ -118,6 +119,81 @@
     if (state.updateAutoRequested || !state.connected || !state.token) return Promise.resolve(null);
     state.updateAutoRequested = true;
     return checkUpdates();
+  }
+  function renderScheduleDraft() {
+    const config = currentConfig(), action = $("schedule-action").value || "offline";
+    const running = action === "run";
+    $("schedule-impact").className = `schedule-impact${running ? " schedule-impact-run" : ""}`;
+    $("schedule-impact").textContent = running ? "运行路线会在触发时控制模拟器，并可能创建实际跑步记录。请核对自动起跑、自动结束及全部运行参数。" : "离线自检只验证保存的路线模型，不控制设备，也不创建跑步记录。";
+    const app = config.app === "sports-world" ? "运动世界" : "步道乐跑";
+    const km = number(config.km), pace = number(config.pace);
+    $("schedule-config-summary").textContent = `${app} · 实例 ${config.vm_index ?? "—"} · ${km === null ? "—" : km.toFixed(2)} km · ${pace === null ? "—" : paceText(pace * 60)} / km · ${config.cps ?? "—"} 个目标点`;
+  }
+  function updateScheduleControls() {
+    const supported = Array.isArray(state.schedules);
+    const canManage = state.connected && Boolean(state.token) && supported && !state.scheduleError && !state.schedulePending;
+    $("schedule-time").disabled = !canManage;
+    $("schedule-action").disabled = !canManage;
+    $("schedule-add-button").disabled = !canManage || state.pending || state.planning || state.manualEditing;
+    $("schedule-add-button").title = state.manualEditing ? "请先结束地图打点，再保存定时任务的参数快照" : "保存当前表单参数，按电脑本地时间每日触发";
+    $("schedule-add-button").lastChild.textContent = state.schedulePending ? "正在保存…" : "添加每日任务";
+    for (const button of $("schedule-list").querySelectorAll(".schedule-row-action")) button.disabled = !canManage;
+    const error = state.scheduleError || (state.scheduleChecked && !supported ? "后台尚不支持定时任务，请关闭原 WebUI 命令窗口，重新运行 start_webui.bat 并刷新网页。" : "") || state.scheduleRequestError;
+    $("schedule-error").hidden = !error;
+    $("schedule-error").textContent = error;
+    renderScheduleDraft();
+  }
+  function renderSchedules(schedules, scheduleError) {
+    if (Array.isArray(schedules)) state.schedules = schedules;
+    if (scheduleError !== undefined) state.scheduleError = typeof scheduleError === "string" && scheduleError ? scheduleError : null;
+    const supported = Array.isArray(state.schedules), entries = supported ? state.schedules : [];
+    $("schedule-count").textContent = state.scheduleError ? "定时设置异常" : supported ? `${entries.filter((entry) => entry.enabled).length} 已启用 / ${entries.length} 条` : state.scheduleChecked ? "后台需更新" : "等待读取";
+    $("schedule-empty").hidden = entries.length > 0;
+    $("schedule-empty").textContent = !supported ? state.scheduleChecked ? "定时任务功能暂不可用。" : "正在读取定时任务…" : "还没有定时任务。选择时间后，可添加当前参数的每日任务。";
+    const signature = JSON.stringify(entries);
+    if (signature !== state.scheduleSignature) {
+      state.scheduleSignature = signature;
+      const rows = entries.map((entry) => {
+        const row = document.createElement("li"); row.className = "schedule-row";
+        const heading = document.createElement("div"); heading.className = "schedule-row-heading";
+        const time = document.createElement("strong"); time.className = "schedule-row-time"; time.textContent = entry.time || "—";
+        const detail = document.createElement("div"); detail.className = "schedule-row-detail";
+        const title = document.createElement("strong"); title.textContent = `每天 · ${entry.action === "run" ? "运行路线" : "离线自检"}`;
+        const description = document.createElement("span"); description.textContent = `使用保存时的参数快照 · ${entry.action === "run" ? "控制设备与实际记录" : "不控制设备"}`;
+        detail.append(title, description);
+        const badge = document.createElement("span"); badge.className = `schedule-enabled ${entry.enabled ? "" : "is-disabled"}`; badge.textContent = entry.enabled ? "已启用" : "已停用";
+        heading.append(time, detail, badge);
+        const history = document.createElement("div"); history.className = "schedule-last-result";
+        const result = document.createElement("span");
+        const resultLabels = { started: "已启动", skipped: "已跳过", failed: "触发失败" };
+        result.className = `schedule-result ${["started", "skipped", "failed"].includes(entry.last_result) ? entry.last_result : ""}`;
+        result.textContent = entry.last_date ? `${entry.last_date} · ${resultLabels[entry.last_result] || "状态待确认"}` : "尚未触发";
+        const message = document.createElement("p"); message.textContent = entry.last_message || (entry.last_date ? "请查看实时日志了解详情。" : "等待下一个有效触发时刻。后台关闭或忙碌时不会补跑。");
+        history.append(result, message);
+        const controls = document.createElement("div"); controls.className = "schedule-row-controls";
+        const toggle = document.createElement("button"); toggle.type = "button"; toggle.className = "schedule-row-action"; toggle.textContent = entry.enabled ? "停用" : "启用";
+        toggle.setAttribute("aria-label", `${entry.enabled ? "停用" : "启用"}每天 ${entry.time} 的${entry.action === "run" ? "运行路线" : "离线自检"}`);
+        toggle.addEventListener("click", () => mutateSchedule({ id: entry.id, enabled: !entry.enabled }, entry.enabled ? "定时任务已停用；当前执行中的任务不受影响。" : "定时任务已启用，仍使用添加时的参数快照。"));
+        const remove = document.createElement("button"); remove.type = "button"; remove.className = "schedule-row-action schedule-delete"; remove.textContent = "删除";
+        remove.setAttribute("aria-label", `删除每天 ${entry.time} 的${entry.action === "run" ? "运行路线" : "离线自检"}`);
+        remove.addEventListener("click", () => mutateSchedule({ id: entry.id, delete: true }, "定时设置已删除；当前执行中的任务不受影响。"));
+        controls.append(toggle, remove); row.append(heading, history, controls); return row;
+      });
+      $("schedule-list").replaceChildren(...rows);
+    }
+    updateScheduleControls();
+  }
+  async function mutateSchedule(body, successMessage) {
+    if (!state.connected || !state.token || state.schedulePending || !Array.isArray(state.schedules) || state.scheduleError) return;
+    state.schedulePending = true; state.scheduleRequestError = ""; updateScheduleControls();
+    try {
+      const payload = await request("/api/schedules", "POST", body);
+      if (!Array.isArray(payload.schedules)) throw new Error("后台未返回定时任务列表，请刷新状态后核对本次操作结果。");
+      renderSchedules(payload.schedules, payload.schedule_error);
+      showToast(successMessage, "success");
+    } catch (error) {
+      state.scheduleRequestError = error.message; showToast(error.message, "error");
+    } finally { state.schedulePending = false; updateScheduleControls(); }
   }
   function setConnected(connected) {
     state.connected = connected;
@@ -249,7 +325,7 @@
     $("route-path-hint").textContent = routeView().message;
     const strict = $("routing_mode").value === "roads_only";
     $("routing-mode-hint").textContent = strict ? "只使用道路 / 步道，避开建筑与障碍；起点不在道路附近时会报错，不会强行连线。" : "可从操场、空地出发，始终避开建筑与障碍；未核对的数据会单独标示。";
-    $("road-plan-description").textContent = strict ? "沿道路显示打卡段、补里程段与备用延长循环；不是 App 已跑轨迹。" : "显示避障通行路线的打卡段、补里程段与备用循环；允许操场与空地，不穿建筑和障碍。";
+    $("road-plan-description").textContent = strict ? "沿道路显示打卡段、补里程段与备用延长路线；不是 App 已跑轨迹。" : "显示避障通行路线的打卡段、补里程段与备用延长路线；允许操场与空地，不穿建筑和障碍。";
     $("jitter_m").disabled = !$("jitter_enabled").checked;
     const jitter = currentConfig().jitter_m ?? 0;
     $("jitter-readout").textContent = jitter > 0 ? `${jitter.toFixed(1)} m` : "关闭";
@@ -266,6 +342,7 @@
   function updateDisabled() {
     const busy = isBusy();
     const enabled = state.connected && Boolean(state.token) && !state.pending && !state.planning;
+    updateScheduleControls();
     $("parameter-fields").disabled = !enabled || busy;
     $("cadence_mode").disabled = !enabled || busy;
     $("cadence_spm").disabled = !enabled || busy || $("cadence_mode").value !== "custom";
@@ -773,6 +850,7 @@
   }
   function applySnapshot(snapshot) {
     if (!snapshot || typeof snapshot !== "object") return;
+    if ("schedules" in snapshot || "schedule_error" in snapshot) { state.scheduleChecked = true; renderSchedules(snapshot.schedules, snapshot.schedule_error); }
     if (snapshot.capabilities && typeof snapshot.capabilities === "object") state.capabilities = snapshot.capabilities;
     if (snapshot.update && typeof snapshot.update === "object") renderUpdate(snapshot.update);
     if (snapshot.job) updateJob(snapshot.job);
@@ -842,12 +920,24 @@
       if (payload.road_plan) renderRoadPlan(payload.road_plan);
       if (payload.offline_report) renderReport(payload.offline_report);
       if (payload.update) renderUpdate(payload.update);
+      state.scheduleChecked = true;
+      if (!Array.isArray(payload.schedules) && !Array.isArray(payload.status?.schedules)) state.schedules = null;
+      renderSchedules(payload.schedules, payload.schedule_error);
       void autoCheckUpdates();
     } catch (_) { setConnected(false); }
     finally { state.polling = false; }
   }
 
   form.addEventListener("submit", (event) => event.preventDefault());
+  $("schedule-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    if ($("schedule-add-button").disabled || !$("schedule-form").reportValidity()) return;
+    const time = $("schedule-time").value, action = $("schedule-action").value || "offline";
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) { showToast("请选择有效的每日时间（HH:MM）。", "error"); return; }
+    if (!["run", "offline"].includes(action) || !validateForm("save")) return;
+    void mutateSchedule({ time, action, config: currentConfig() }, "每日任务已添加并启用，使用添加时保存的参数；不会立即执行。");
+  });
+  $("schedule-action").addEventListener("change", renderScheduleDraft);
   form.addEventListener("input", (event) => {
     if (event.target.id === "pace") $("pace-range").value = $("pace").value;
     if (event.target.id === "pace-range") $("pace").value = $("pace-range").value;

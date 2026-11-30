@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import os
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import queue
 import socket
@@ -14,6 +15,7 @@ import sys
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -91,6 +93,36 @@ def wait_for(predicate, timeout=2):
         if time.monotonic() >= end:
             raise AssertionError("asynchronous console operation did not finish")
         time.sleep(0.005)
+
+
+class ScheduleClockTests(unittest.TestCase):
+    def test_first_poll_and_clock_gaps_do_not_dispatch(self):
+        day = datetime(2026, 11, 30, tzinfo=timezone(timedelta(hours=8)))
+        dispatched = []
+
+        def dispatch(now, *, expired):
+            dispatched.append((now, expired))
+            return True
+
+        server = SimpleNamespace(_schedule_observation=None, _schedule_pending=None,
+                                 state=SimpleNamespace(dispatch_schedules=dispatch))
+        samples = [
+            (0, day),
+            (0.4, day + timedelta(milliseconds=400)),
+            (59.6, day + timedelta(seconds=59.6)),
+            (60.0, day + timedelta(minutes=1)),
+            (60.4, day + timedelta(seconds=60.4)),
+            (120, day + timedelta(minutes=2)),
+            (120.4, day + timedelta(seconds=120.4)),
+            (121, day + timedelta(minutes=4)),
+            (121.4, day + timedelta(minutes=4, milliseconds=400)),
+        ]
+        with patch("web_console.datetime", wraps=datetime) as clock:
+            for elapsed, wall in samples:
+                clock.now.return_value = wall
+                with patch("web_console.time.monotonic", return_value=elapsed):
+                    ConsoleServer.service_actions(server)
+        self.assertEqual(dispatched, [(day + timedelta(minutes=1), False)])
 
 
 def write_route(directory, verified=True, vm_index=1):
@@ -828,6 +860,51 @@ class HttpTests(unittest.TestCase):
         result = response.status, dict(response.getheaders()), response.read()
         connection.close()
         return result
+
+    def test_schedules_through_api_and_through_due_dispatch(self):
+        base = datetime(2026, 11, 30, 10, tzinfo=timezone(timedelta(hours=8)))
+        path = "/api/schedules"
+        first = {"time": "10:01", "action": "run", "config": {"app": "lepao", "pace": 5.5}}
+        next_task = {"time": "10:02", "action": "offline", "config": {"app": "lepao"}}
+        uncalibrated = {"time": "10:03", "action": "run", "config": {"app": "sports-world"}}
+        self.assertEqual(self.request("POST", path, first)[0], 403)
+        with patch("web_console.datetime", wraps=datetime) as clock:
+            clock.now.return_value = base
+            status, _, body = self.request("POST", path, first, authorized=True)
+            self.assertEqual(status, 200, body)
+            tasks = json.loads(body)["schedules"]
+            self.assertEqual(len(tasks), 1)
+            self.assertNotIn("config", tasks[0])
+            identifier = tasks[0]["id"]
+            self.assertEqual(self.request("POST", path, {"id": identifier, "enabled": False}, authorized=True)[0], 200)
+            self.assertEqual(self.request("POST", path, {"id": identifier, "enabled": True}, authorized=True)[0], 200)
+            self.assertEqual(self.request("POST", path, next_task, authorized=True)[0], 200)
+            self.assertEqual(self.request("POST", path, uncalibrated, authorized=True)[0], 200)
+        self.assertEqual(self.factory.children, [])
+        self.state.save_config({"pace": 6.4})
+        self.state.dispatch_schedules(base + timedelta(minutes=1))
+        self.state.dispatch_schedules(base + timedelta(minutes=2))
+        self.assertEqual(len(self.factory.children), 1)
+        command = self.factory.children[0].command
+        self.assertEqual(command[command.index("--pace") + 1], "5.5")
+        self.assertEqual(self.state.config["pace"], 6.4)
+        self.factory.children[0].finish()
+        wait_for(lambda: self.state.job.status == "completed")
+        self.state.dispatch_schedules(base + timedelta(minutes=3))
+        self.assertEqual(len(self.factory.children), 1)
+
+        stored = json.loads(self.request("GET", "/api/bootstrap")[2])["schedules"]
+        by_time = {task["time"]: task for task in stored}
+        self.assertEqual(by_time["10:01"]["last_result"], "started")
+        self.assertEqual(by_time["10:02"]["last_result"], "skipped")
+        self.assertEqual(by_time["10:03"]["last_result"], "skipped")
+        self.assertIn("五点路线校准", by_time["10:03"]["last_message"])
+        restarted = ConsoleState(self.directory, popen_factory=self.factory)
+        restarted.dispatch_schedules(base + timedelta(minutes=1))
+        self.assertEqual(len(self.factory.children), 1)
+        reply = self.request("POST", path, {"id": identifier, "delete": True}, authorized=True)
+        self.assertEqual(reply[0], 200, reply[2])
+        self.assertEqual([task["time"] for task in json.loads(reply[2])["schedules"]], ["10:02", "10:03"])
 
     def test_health_bootstrap_and_static_assets_are_utf8_and_do_not_spawn(self):
         status, headers, payload = self.request("GET", "/api/bootstrap")

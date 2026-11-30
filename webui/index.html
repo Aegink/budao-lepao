@@ -40,6 +40,7 @@
     <nav class="navigation">
       <a class="nav-link active" id="nav-overview" href="#overview" data-view="console" data-anchor="overview"><svg class="icon"><use href="#i-grid"/></svg>运行总览<span class="nav-active-mark"></span></a>
       <a class="nav-link" href="#parameters" data-view="console" data-anchor="parameters"><svg class="icon"><use href="#i-sliders"/></svg>参数配置</a>
+      <a class="nav-link" href="#schedule" data-view="console" data-anchor="schedule"><svg class="icon"><use href="#i-clock"/></svg>定时任务</a>
       <a class="nav-link" href="#logs" data-view="console" data-anchor="logs"><svg class="icon"><use href="#i-terminal"/></svg>实时日志</a>
       <a class="nav-link" id="nav-guide" href="#about-guide" data-view="about" data-anchor="about-guide"><svg class="icon"><use href="#i-route"/></svg>使用说明</a>
       <a class="nav-link" id="nav-about" href="#about" data-view="about" data-anchor="about"><svg class="icon"><use href="#i-info"/></svg>关于</a>
@@ -71,7 +72,7 @@
 
     <section class="panel road-plan-panel" id="road-plan-panel" aria-labelledby="road-plan-title">
       <div class="panel-header road-plan-header">
-        <div><h2 id="road-plan-title">校园完整路线 <span class="subtle-badge" id="road-plan-status">尚未规划</span></h2><p id="road-plan-description">显示避障通行路线的打卡段、补里程段与备用循环；不是 App 已跑轨迹。</p></div>
+        <div><h2 id="road-plan-title">校园完整路线 <span class="subtle-badge" id="road-plan-status">尚未规划</span></h2><p id="road-plan-description">显示避障通行路线的打卡段、补里程段与备用延长路线；不是 App 已跑轨迹。</p></div>
         <button class="button plan-button" id="plan-road-button" type="button" disabled><svg class="icon"><use href="#i-route"/></svg>规划完整路线</button>
       </div>
       <p class="road-plan-action-note">仅在本机计算，不会开启跑步或修改设备定位。参数、点位或道路文件变化后，需要重新规划。</p>
@@ -85,8 +86,9 @@
             <span class="road-map-caption" id="road-map-caption" hidden>校准文件起点 · 静态计划</span>
           </div>
           <div class="road-map-legend" id="road-map-legend">
-            <span><i class="legend-road"></i>道路 / 步道</span><span><i class="legend-building"></i>建筑</span><span><i class="legend-obstacle"></i>障碍</span><span><i class="legend-boundary"></i>校园边界</span><span><i class="legend-checkpoint-path"></i>打卡段</span><span><i class="legend-join-path"></i>安全接路段</span><span><i class="legend-fill-path"></i>沿道路补距</span><span><i class="legend-extension-path"></i>备用延长循环</span><span><i class="legend-mandatory"></i>橙色为必经点</span><span>C：校准点 · M：手动草稿 · 数字：计划打卡顺序</span><span>起 / 终：校准起点 / 计划终点</span>
+            <span><i class="legend-road"></i>道路 / 步道</span><span><i class="legend-building"></i>建筑</span><span><i class="legend-obstacle"></i>障碍</span><span><i class="legend-boundary"></i>校园边界</span><span><i class="legend-checkpoint-path"></i>打卡段</span><span><i class="legend-join-path"></i>安全接路段</span><span><i class="legend-fill-path"></i>沿道路补距</span><span><i class="legend-extension-path"></i>备用延长路线</span><span><i class="legend-mandatory"></i>橙色为必经点</span><span>C：校准点 · M：手动草稿 · 数字：计划打卡顺序</span><span>起 / 终：校准起点 / 计划终点</span>
           </div>
+          <div class="road-map-selection">同一道路往返会重叠显示，计划距离计入往返路程。</div>
           <div class="road-map-selection" id="road-map-selection">选中点位可查看校准坐标和道路停留点。拖动查看，使用缩放按钮调整视野。</div>
           <section class="manual-editor" aria-labelledby="manual-editor-title">
             <div class="manual-editor-heading"><h3 id="manual-editor-title">手动打点 <span id="manual-point-count">0 / 64</span></h3><button class="button compact-button" type="button" id="manual-toggle-button" aria-pressed="false" disabled>启用打点</button></div>
@@ -101,7 +103,7 @@
         </div>
         <aside class="road-plan-summary" aria-label="完整路线计划明细">
           <div class="road-total"><span>总计划距离</span><strong id="road-total-distance">—<small>km</small></strong></div>
-          <dl class="road-distance-breakdown"><div><dt><i class="legend-checkpoint-path"></i>打卡路程</dt><dd id="road-checkpoint-distance">—</dd></div><div><dt><i class="legend-join-path"></i>安全接路</dt><dd id="road-join-distance">—</dd></div><div><dt><i class="legend-fill-path"></i>沿路补距</dt><dd id="road-fill-distance">—</dd></div><div><dt><i class="legend-extension-path"></i>备用循环</dt><dd id="road-extension-distance">—</dd></div></dl>
+          <dl class="road-distance-breakdown"><div><dt><i class="legend-checkpoint-path"></i>打卡路程</dt><dd id="road-checkpoint-distance">—</dd></div><div><dt><i class="legend-join-path"></i>安全接路</dt><dd id="road-join-distance">—</dd></div><div><dt><i class="legend-fill-path"></i>沿路补距</dt><dd id="road-fill-distance">—</dd></div><div><dt><i class="legend-extension-path"></i>备用延长路线</dt><dd id="road-extension-distance">—</dd></div></dl>
           <div class="road-target-note"><span>App 至少目标</span><strong id="road-target-distance">2.05 km</strong><p>完整主路径会走完，计划可能长于目标；App 实际里程与打卡仍须达标。</p></div>
           <div class="road-plan-settings"><span id="road-mode-label">1档 避障通行</span><span id="road-jitter-label">浮动 ≤ 3.0 m</span></div>
           <ol class="road-stop-list" id="road-stop-list"></ol>
@@ -173,6 +175,22 @@
         <section class="panel offline-panel" id="offline-panel" aria-labelledby="offline-title"><div class="panel-header"><div><h2 id="offline-title">道路离线验证</h2><p id="report-description">使用当前完整道路计划进行离线验证；不会操作设备，也不能替代 App 实测。</p></div><span class="report-status" id="report-status">尚无报告</span></div><div class="report-context" id="report-context" hidden><span id="report-kind">道路执行模型</span><strong id="report-currentness">报告参数待确认</strong><p id="report-context-note"></p></div><div class="offline-empty" id="offline-empty"><svg class="icon"><use href="#i-flask"/></svg><span>先规划完整路线，再手动执行道路离线验证。</span></div><div class="offline-results" id="offline-results" hidden><div class="report-headline"><strong id="report-count">0 / 0</strong><span id="report-summary-label">道路执行场景通过</span></div><div class="report-row-list" id="report-row-list"></div></div></section>
       </div>
     </div>
+
+    <section class="panel schedules-panel" id="schedule" aria-labelledby="schedules-title">
+      <div class="panel-header"><div><h2 id="schedules-title">每日定时任务</h2><p>按电脑本地时间触发，使用添加时保存的参数快照。</p></div><span class="subtle-badge" id="schedule-count">等待读取</span></div>
+      <div class="schedule-policy"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg><p><strong>WebUI 后台必须一直开着。</strong>每天至多触发一次；后台关闭或错过时间不补跑。到时若已有任务，或启动前检查不通过，本次会跳过；启动后的设备检查和执行结果请查看实时日志。</p></div>
+      <div class="schedule-error" id="schedule-error" role="alert" hidden></div>
+      <div class="schedule-layout">
+        <form class="schedule-form" id="schedule-form" aria-describedby="schedule-config-note">
+          <div class="schedule-fields"><label class="field"><span>每日时间 · 电脑本地时间</span><input id="schedule-time" name="schedule-time" type="time" step="60" required disabled></label><label class="field"><span>执行内容</span><select id="schedule-action" name="schedule-action" disabled><option value="offline" selected>离线自检</option><option value="run">运行路线</option></select></label></div>
+          <p class="schedule-impact" id="schedule-impact" role="status">离线自检只验证保存的路线模型，不控制设备，也不创建跑步记录。</p>
+          <div class="schedule-capture"><span>将保存当前参数</span><strong id="schedule-config-summary">等待参数就绪</strong><p id="schedule-config-note">无需先点击“保存参数”。添加后修改当前表单，不会改变已添加任务的快照；需要变更时请删除后重新添加。</p></div>
+          <button class="button schedule-add-button" id="schedule-add-button" type="submit" disabled><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg><span>添加每日任务</span></button>
+          <p class="schedule-create-note">添加仅保存定时设置，不会立即执行。新任务默认启用。</p>
+        </form>
+        <div class="schedule-history"><div class="schedule-history-heading"><h3>已添加任务</h3><span>最近一次触发</span></div><p class="schedule-empty" id="schedule-empty">正在读取定时任务…</p><ul class="schedule-list" id="schedule-list" aria-label="每日定时任务列表"></ul><p class="schedule-history-note">“已启动”仅表示控制任务已启动，执行结果请查看实时日志与 App。停用或删除定时设置不会停止当前正在执行的任务。</p></div>
+      </div>
+    </section>
 
     <section class="log-panel" id="logs" aria-labelledby="logs-title"><div class="log-header"><div class="log-title"><svg class="icon"><use href="#i-terminal"/></svg><h2 id="logs-title">实时日志</h2><span id="log-live-label">等待任务</span></div><div class="log-toolbar"><label class="auto-scroll-option"><input id="auto-scroll" type="checkbox" checked>自动滚动</label><button type="button" class="log-tool" id="download-logs" aria-label="下载当前日志"><svg class="icon"><use href="#i-download"/></svg><span>下载</span></button><button type="button" class="log-tool" id="clear-logs" aria-label="清空当前日志视图"><svg class="icon"><use href="#i-trash"/></svg><span>清空视图</span></button></div></div><div class="log-output" id="log-output" role="log" aria-live="off" aria-label="任务输出"><div class="log-empty" id="log-empty"><span class="terminal-prompt">›_</span><span>任务启动后，输出会实时显示在这里。</span></div></div><div class="log-footer"><span id="log-counter">0 行</span><span id="log-refresh">每秒刷新 · UTF-8</span></div></section>
     <footer class="page-footer"><span>SPORTSWORLD CONSOLE <span class="footer-separator">/</span> 本机运行</span><span id="project-path">正在读取项目工作空间…</span></footer>

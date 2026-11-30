@@ -37,6 +37,7 @@ PUBLIC_FILES = tuple(sorted((
     "app_profiles.py", "campus_road_planner.py", "campus_run.py", "campus_run_sim.py", "campus_state.py",
     "project_info.py", "project_updates.py", "screen_state.py", "sports_world.py", "sports_world_follow.py", "sports_world_prepare.py",
     "sports_world_route.py", "sports_world_vision.py", "web_console.py", "web_launcher.py", "web_road_plans.py",
+    "web_schedules.py",
     "install.bat", "start_webui.bat", "start_sports_world.bat",
     "lepao/__init__.py", "lepao/autolink.py", "lepao/geo.py", "lepao/location_guard.py", "lepao/mumu.py",
     "lepao/routes.py", "lepao/sensor_injection.py", "lepao/sensors.py", "lepao/sim.py",

@@ -28,7 +28,7 @@ CLEARANCE_M = 2.0
 # the small difference between the local projection and spherical distances.
 APP_CHECKPOINT_RADIUS_M = 35.0
 GPS_ERROR_MARGIN_M = 1.5
-MIN_LOOP_M = 40.0
+MIN_EXTENSION_M = 40.0
 
 
 def _number(value, name, minimum=None, maximum=None):
@@ -471,8 +471,8 @@ def _validate_plan(plan):
     _number(plan.target_m, "target_m", 1, 100000)
     _number(plan.checkpoint_radius_m, "checkpoint_radius_m", 1, 30)
     _number(plan.jitter_m, "jitter_m", 0, MAX_JITTER_M)
-    if not plan.path or len(plan.extension_loop) < 4:
-        raise ValueError("road plan needs a path and a closed extension loop")
+    if not plan.path or len(plan.extension_loop) < 3 or _path_length(plan.extension_loop) <= EPS:
+        raise ValueError("road plan needs a path and a nonempty closed extension route")
     if (haversine(*plan.origin, *plan.path[0]) > 0.01
             or haversine(*plan.path[-1], *plan.extension_loop[0]) > 0.01
             or haversine(*plan.extension_loop[0], *plan.extension_loop[-1]) > 0.01):
@@ -640,9 +640,9 @@ def _road_graph(safety, pins, radius, *, connect_origin=True):
     origin_id = graph.node(origin) if connect_origin else None
     origin_is_road = any(_on_segment(origin, a, b) for a, b in segments)
     connectors = []
-    for point in connections:
-        graph.edge(origin_id, graph.node(point))
-        if _distance(origin, point) > EPS:
+    if not origin_is_road:
+        for point in connections:
+            graph.edge(origin_id, graph.node(point))
             connectors.append([list(reversed(safety.projection.position(origin))),
                                list(reversed(safety.projection.position(point)))])
     warnings = ([f"已丢弃 {removed} 条距障碍或校界不足 {safety.clearance_m:g} 米的路段；未降低安全余量。"]
@@ -817,92 +817,106 @@ def _checkpoint_path(graph, origin_id, origin_is_road, points, pins, radius, cou
     return best[1], best[2], best[3]
 
 
-def _cycles(adjacency, excluded=None):
-    """Fundamental simple cycles, without treating an edge reversal as a loop."""
-    parent, depth = {}, {}
-    for root in range(len(adjacency)):
-        if root in depth or root == excluded:
+def _road_walks(graph, adjacency):
+    """Trace the faces of the noded road graph, including its outer perimeter.
+
+    A bridge is visited once in each direction along the same face. This also
+    produces a reversible itinerary for a tree of roads without a true cycle.
+    """
+    turns = {}
+    for node, neighbors in enumerate(adjacency):
+        def bearing(neighbor):
+            dx, dy = _sub(graph.points[neighbor], graph.points[node])
+            return math.atan2(dy, dx), neighbor
+
+        ordered = sorted(neighbors, key=bearing)
+        for index, neighbor in enumerate(ordered):
+            turns[neighbor, node] = node, ordered[index - 1]
+    visited = set()
+    for start in sorted(turns):
+        if start in visited:
             continue
-        depth[root], parent[root] = 0, None
-        stack = [(root, iter(adjacency[root]))]
-        while stack:
-            node, neighbors = stack[-1]
-            try:
-                neighbor = next(neighbors)
-            except StopIteration:
-                stack.pop()
+        edge, walk = start, [start[0]]
+        while edge not in visited:
+            visited.add(edge)
+            walk.append(edge[1])
+            edge = turns[edge]
+        yield tuple(walk)
+
+
+def _walk_area(graph, walk):
+    # Reversing a road on the return leg cancels its contribution to area.
+    return abs(sum(_cross(graph.points[a], graph.points[b]) for a, b in zip(walk, walk[1:]))) / 2
+
+
+def _road_circuits(graph, adjacency):
+    for walk in _road_walks(graph, adjacency):
+        yield walk
+        # Retain the same perimeter without side trips as an alternative when
+        # its roads are already sufficient. A two-edge excursion is not a ring.
+        if len(set(walk[:-1])) == len(walk) - 1:
+            continue
+        path, indices = [], {}
+        for node in walk:
+            if node not in indices:
+                indices[node] = len(path)
+                path.append(node)
                 continue
-            if neighbor == excluded or neighbor == parent[node]:
-                continue
-            if neighbor not in depth:
-                parent[neighbor], depth[neighbor] = node, depth[node] + 1
-                stack.append((neighbor, iter(adjacency[neighbor])))
-            elif depth[neighbor] < depth[node]:
-                path, current = [node], node
-                while current != neighbor and parent[current] is not None:
-                    current = parent[current]
-                    path.append(current)
-                if current == neighbor and len(path) >= 3:
-                    yield tuple((*path, node))
+            index = indices[node]
+            if len(path) - index >= 3:
+                yield (*path[index:], node)
+            for tail in path[index + 1:]:
+                del indices[tail]
+            del path[index + 1:]
 
 
-def _simple_cycle(points):
-    edges = list(zip(points, points[1:]))
-    for i, (a, b) in enumerate(edges):
-        for j in range(i + 1, len(edges)):
-            if j == i + 1 or i == 0 and j == len(edges) - 1:
-                continue
-            if _intersections(a, b, *edges[j]):
-                return False
-    return True
+def _walk_coverage(adjacency, walk, budget_m):
+    remaining, new_distance = budget_m, 0.0
+    visited = set()
+    for a, b in zip(walk, walk[1:]):
+        length = adjacency[a][b]
+        key = (min(a, b), max(a, b))
+        if key not in visited:
+            new_distance += min(length, remaining)
+            visited.add(key)
+        remaining -= length
+        if remaining <= EPS:
+            break
+    return new_distance
 
 
-def _extension(graph, current, origin_id, origin_is_road, forbidden, exclusion_radius_m):
-    adjacency = _adjacency(graph, forbidden,
-                           origin_id if not origin_is_road and current != origin_id else None,
-                           exclusion_radius_m=exclusion_radius_m)
+def _extension(graph, current, adjacency, remaining_m):
     distances, previous, _ = _shortest(adjacency, {current: 0.0})
-    def candidates():
-        # A triangle in the visibility graph is a genuine simple free-space
-        # loop. Prefer its useful running length over tiny corner triangles.
-        for anchor in sorted(distances, key=lambda node: (distances[node], node))[:32]:
-            neighbors = sorted(adjacency[anchor])
-            for i, left in enumerate(neighbors):
-                for right in neighbors[i + 1:]:
-                    if right not in adjacency[left]:
-                        continue
-                    length = adjacency[anchor][left] + adjacency[left][right] + adjacency[right][anchor]
-                    if (120 <= length <= 500
-                            and abs(_cross(_sub(graph.points[left], graph.points[anchor]),
-                                           _sub(graph.points[right], graph.points[anchor]))) > 1):
-                        yield anchor, left, right, anchor
-        yield from _cycles(adjacency, None if origin_is_road else origin_id)
-
+    budget_m = remaining_m if remaining_m > EPS else math.inf
     best = None
-    for cycle in candidates():
-        length = sum(adjacency[a][b] for a, b in zip(cycle, cycle[1:]))
-        if length < MIN_LOOP_M:
+    for face in _road_circuits(graph, adjacency):
+        if face[0] not in distances:
             continue
-        reachable = [node for node in cycle[:-1] if node in distances]
-        if not reachable:
+        length = sum(adjacency[a][b] for a, b in zip(face, face[1:]))
+        if length < MIN_EXTENSION_M:
             continue
-        attach = min(reachable, key=lambda node: distances[node])
-        rank = (0 if 120 <= length <= 500 else 1,
-                distances[attach] + abs(length - 260) * 0.03)
-        if best is None or rank < best[0]:
-            if not _simple_cycle([graph.points[node] for node in cycle]):
-                continue
-            index = cycle.index(attach)
-            rotated = (*cycle[index:-1], *cycle[:index], attach)
-            best = rank, _trace(previous, attach), rotated
+        area = _walk_area(graph, face)
+        unique = _walk_coverage(adjacency, face, math.inf)
+        attach = min(face[:-1], key=lambda node: (distances[node], node))
+        access = _trace(previous, attach)
+        for circuit in (face[:-1], tuple(reversed(face[1:]))):
+            for index, node in enumerate(circuit):
+                if node != attach:
+                    continue
+                rotated = (*circuit[index:], *circuit[:index], attach)
+                walk = (*access[:-1], *rotated, *reversed(access[:-1]))
+                coverage = _walk_coverage(adjacency, walk, budget_m)
+                rank = (round(coverage, 3), round(area, 2), -round(length - unique, 3),
+                        round(unique, 3), -distances[attach])
+                if best is None or rank > best[0]:
+                    best = rank, walk
     if best is None:
-        raise ValueError("没有可达的校园闭合补程环路：需要至少 40 米的真实安全环，"
-                         "同时保留障碍及校界净空；断头路不会被当作可用闭环。")
-    return best[1], best[2]
+        raise ValueError("没有可达的校园闭合补程路线：需要至少 40 米的安全道路行程，可沿断头路折返。")
+    return best[1]
 
 
 def _append_to_target(path, loop, target_m):
-    """Consume the loop by arc length and rotate it to the displayed endpoint."""
+    """Consume the closed route by arc length and rotate it to the displayed endpoint."""
     remaining = target_m - _path_length(path)
     if remaining <= EPS:
         return path, loop
@@ -933,27 +947,17 @@ def _append_to_target(path, loop, target_m):
             return path, rotated
 
 
-def _road_nodes_with_loop(graph, excluded=None):
-    usable, seen = set(), set()
-    cyclic = set()
-    for cycle in _cycles(graph.edges, excluded):
-        if (sum(graph.edges[a][b] for a, b in zip(cycle, cycle[1:])) >= MIN_LOOP_M
-                and _simple_cycle([graph.points[node] for node in cycle])):
-            cyclic.update(cycle)
-    for root in range(len(graph.points)):
-        if root in seen or root == excluded:
-            continue
-        component, stack = set(), [root]
-        while stack:
-            node = stack.pop()
-            if node in component:
-                continue
-            component.add(node)
-            stack.extend(neighbor for neighbor in graph.edges[node] if neighbor != excluded)
-        seen.update(component)
-        if component & cyclic:
-            usable.update(component)
-    return usable
+def _road_component_options(graph, adjacency):
+    """Classify road components for joining, preferring a true ring when available."""
+    suitable, cyclic = set(), set()
+    for walk in _road_walks(graph, adjacency):
+        if sum(adjacency[a][b] for a, b in zip(walk, walk[1:])) >= MIN_EXTENSION_M:
+            suitable.update(walk)
+            if _walk_area(graph, walk) > EPS:
+                cyclic.update(walk)
+    _, _, roots = _shortest(adjacency, dict.fromkeys(suitable, 0.0))
+    _, _, cycle_roots = _shortest(adjacency, dict.fromkeys(cyclic, 0.0))
+    return set(cycle_roots), set(roots) - set(cycle_roots)
 
 
 def _insert_road_point(graph, left, right, point):
@@ -968,26 +972,31 @@ def _insert_road_point(graph, left, right, point):
 
 
 def _connect_real_road(visibility, current, roads, safety):
-    """Shortest safe access to any road component containing a genuine loop."""
-    usable = _road_nodes_with_loop(roads)
-    if not usable:
-        raise ValueError("补里程需要真实可用道路闭环；当前道路只有断头或无安全闭环，不能在空地生成三角形代替。")
+    """Prefer safe access to a road component with a ring, then a return route."""
+    cycle_nodes, return_nodes = _road_component_options(roads, roads.edges)
+    if not cycle_nodes and not return_nodes:
+        raise ValueError("补里程需要至少 40 米的安全道路闭合行程，可沿断头路折返。")
     distances, previous, _ = _shortest(visibility.edges, {current: 0.0})
-    road_edges = [(a, b) for a in sorted(usable) for b in roads.edges[a] if b > a and b in usable]
     best = None
-    for node in sorted(distances, key=lambda item: (distances[item], item)):
-        if best is not None and distances[node] > best[0] + EPS:
+    for usable in (cycle_nodes, return_nodes):
+        road_edges = [(a, b) for a in sorted(usable) for b in roads.edges[a] if b > a and b in usable]
+        if not road_edges:
+            continue
+        for node in sorted(distances, key=lambda item: (distances[item], item)):
+            if best is not None and distances[node] > best[0] + EPS:
+                break
+            start = visibility.points[node]
+            for left, right in road_edges:
+                approach, _ = _project(start, roads.points[left], roads.points[right])
+                cost = distances[node] + _distance(start, approach)
+                if best is not None and cost >= best[0] - EPS:
+                    continue
+                if safety._segment_area(start, approach):
+                    best = cost, node, left, right, approach
+        if best is not None:
             break
-        start = visibility.points[node]
-        for left, right in road_edges:
-            approach, _ = _project(start, roads.points[left], roads.points[right])
-            cost = distances[node] + _distance(start, approach)
-            if best is not None and cost >= best[0] - EPS:
-                continue
-            if safety._segment_area(start, approach):
-                best = cost, node, left, right, approach
     if best is None:
-        raise ValueError("最后打卡位置无法安全接入有真实闭环的道路；保留 2 米净空，未退回直线或空地补程。")
+        raise ValueError("最后打卡位置无法在保留 2 米净空的情况下安全接入可用道路。")
     _, node, left, right, approach = best
     join = _insert_road_point(roads, left, right, approach)
     access = [visibility.points[index] for index in _trace(previous, node)]
@@ -1161,8 +1170,11 @@ def plan_road_route(prepared_route, road_network_path, count=3, target_m=2050,
                                                       exclusion_radius_m)
         resolved_indices = ()
     path = [safety.projection.position(graph.points[node]) for node in path_nodes]
+    road_adjacency = _adjacency(roads, (), None if road_origin_is_road else road_origin,
+                                exclusion_radius_m=exclusion_radius_m)
     if mode == "obstacle_avoidance":
         join_access, current_road = _connect_real_road(graph, path_nodes[-1], roads, safety)
+        road_adjacency = roads.edges  # Joining may split the selected edge.
         positions = [safety.projection.position(point) for point in join_access]
         path[-1] = positions[0]
         path.extend(positions[1:])
@@ -1170,10 +1182,12 @@ def plan_road_route(prepared_route, road_network_path, count=3, target_m=2050,
     else:
         current_road = path_nodes[-1]
         if not origin_is_road and current_road == origin_id:
-            usable = _road_nodes_with_loop(roads, origin_id)
-            eligible = [node for node in roads.edges[origin_id] if node in usable]
+            cycle_nodes, return_nodes = _road_component_options(roads, road_adjacency)
+            eligible = [node for node in roads.edges[origin_id] if node in cycle_nodes]
             if not eligible:
-                raise ValueError("起点的安全短连接没有接到真实可用道路闭环。")
+                eligible = [node for node in roads.edges[origin_id] if node in return_nodes]
+            if not eligible:
+                raise ValueError("起点的安全短连接没有接到可用的补距道路。")
             current_road = min(eligible, key=lambda node: (roads.edges[origin_id][node], node))
             path.append(safety.projection.position(roads.points[current_road]))
         join_index = 0 if origin_is_road else 1
@@ -1183,7 +1197,7 @@ def plan_road_route(prepared_route, road_network_path, count=3, target_m=2050,
     if planning_method == "manual":
         for index in range(last_manual_checkpoint + 1, len(manual)):
             candidates = _road_snap_nodes(roads, manual[index], safety.projection)
-            distances, previous, _ = _shortest(roads.edges, {current_road: 0.0})
+            distances, previous, _ = _shortest(road_adjacency, {current_road: 0.0})
             reachable = [node for node in candidates if node in distances]
             if not reachable:
                 raise ValueError(f"手动第 {index + 1} 点在打卡完成后离可达安全道路超过 10 米；"
@@ -1198,10 +1212,8 @@ def plan_road_route(prepared_route, road_network_path, count=3, target_m=2050,
         checkpoints.append(RoadCheckpoint(point.name, point.mandatory, point.latitude, point.longitude,
                                            *approach, path_index, _path_length(path[:path_index + 1])))
     checkpoint_distance = checkpoints[-1].distance_m if checkpoints else 0.0
-    access, cycle = _extension(roads, current_road, road_origin, road_origin_is_road,
-                               [], exclusion_radius_m)
-    path.extend(safety.projection.position(roads.points[node]) for node in access[1:])
-    loop = [safety.projection.position(roads.points[node]) for node in cycle]
+    route_nodes = _extension(roads, current_road, road_adjacency, target_m - _path_length(path))
+    loop = [safety.projection.position(roads.points[node]) for node in route_nodes]
     path, loop = _append_to_target(path, loop, target_m)
     resolved = tuple(ResolvedWaypoint(index, *manual[index], *path[path_index], path_index,
                                       _path_length(path[:path_index + 1]), checkpoint_name, phase)
@@ -1209,8 +1221,8 @@ def plan_road_route(prepared_route, road_network_path, count=3, target_m=2050,
     warnings.extend(("展示距离是几何估计，结束仍以 App 实读里程与打卡确认为准。",
                      f"未确认点周围保留 {exclusion_radius_m:g} 米排除圈（35 米加本次浮动和定位误差余量），避免提前触发其他打卡。",
                      "与建筑、灰色障碍和校界保留 2 米余量；地图遗漏、围栏及临时封路仍需现场确认。",
-                     "打卡完成后先安全接入最近可达且有真实闭环的道路，之后补里程与延长路线均强制沿道路。",
-                     "优先使用 120～500 米真实道路闭环；道路不足时不会用空地三角形或短边折返代替。",
+                     "打卡完成后先安全接入可达道路，补里程和备用延长路线均沿道路。",
+                     "优先覆盖更多道路和较大的闭环，必要时沿断头路原路折返。",
                      "所有计划打卡已确认后，沿路可能经过未选点；App 打卡计数仍可继续增加。"))
     prepared_fingerprint = hashlib.sha256(prepared_route.to_json().encode("utf-8")).hexdigest()
     metadata = dict(metadata, network_path=str(Path(road_network_path).resolve()),
