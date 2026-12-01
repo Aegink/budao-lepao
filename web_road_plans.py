@@ -105,7 +105,12 @@ def _read_bytes(path, limit):
 def _json(data):
     def invalid_constant(value):
         raise ValueError("JSON 含非有限数值：" + value)
-    return json.loads(data.decode("utf-8"), parse_constant=invalid_constant)
+
+    def finite_float(value):
+        number = float(value)
+        return number if math.isfinite(number) else invalid_constant(value)
+
+    return json.loads(data.decode("utf-8-sig"), parse_constant=invalid_constant, parse_float=finite_float)
 
 
 def _inputs(project_dir, config):
@@ -143,7 +148,7 @@ def _background(project_dir, config):
     try:
         payload, _ = _read_bytes(_path(project_dir, config["road_path"]), MAX_SOURCE_BYTES)
         return _map(payload)
-    except (OSError, ValueError, TypeError, KeyError, UnicodeError):
+    except (OSError, ValueError, TypeError, KeyError, RecursionError):
         return {"type": "FeatureCollection", "features": []}
 
 
@@ -247,21 +252,35 @@ def _unavailable(envelope, status, reason, route_verified):
                 plan=None, plan_sha256=None, route_verified=route_verified is True)
 
 
+def _current_map_preview(project_dir, config, route_verified, status="missing", reason=None):
+    result = _empty(config, route_verified, status, reason)
+    result["map"] = _background(project_dir, config)
+    result["source"] = _source(result["map"], config)
+    return result
+
+
+def clear_road_plan(project_dir):
+    """Discard the derived plan when the user explicitly changes maps."""
+    destination = _cache_path(project_dir)
+    with _BUILD_LOCK, _ERROR_LOCK:
+        destination.unlink(missing_ok=True)
+        _UNPERSISTED_ERRORS.pop(str(destination), None)
+
+
 def read_road_plan(project_dir, config, route_verified=False):
     """Read cached preview only; changed inputs hide all executable geometry."""
     try:
         config = _snapshot(config)
     except (ValueError, TypeError, OverflowError) as exc:
         return _empty({}, route_verified, "error", str(exc))
-    result = _empty(config, route_verified)
     destination = _cache_path(project_dir)
-    with _ERROR_LOCK:
-        memory_error = _UNPERSISTED_ERRORS.get(str(destination))
     try:
+        with _ERROR_LOCK:
+            memory_error = _UNPERSISTED_ERRORS.get(str(destination))
+            payload = _read_bytes(destination, MAX_CACHE_BYTES)[0] if memory_error is None else None
         if memory_error is not None:
             cached = _json(_canonical(memory_error).encode("utf-8"))
         else:
-            payload, _ = _read_bytes(destination, MAX_CACHE_BYTES)
             container = _json(payload)
             if not isinstance(container, dict) or container.get("cache_schema_version") != CACHE_SCHEMA_VERSION:
                 raise ValueError("道路规划缓存格式无效")
@@ -277,15 +296,19 @@ def read_road_plan(project_dir, config, route_verified=False):
         if cached.get("config_key") != _config_key(cached["config"]):
             raise ValueError("道路规划缓存配置指纹无效")
         if geometry_config(cached["config"]) != geometry_config(config):
-            return _unavailable(cached, "stale", "运行参数已变化，请重新规划完整路线", route_verified)
+            return _current_map_preview(project_dir, config, route_verified, "stale",
+                                        "运行参数已变化，请重新规划完整路线")
         if cached["status"] == "error" and cached.get("signature") is None:
-            return _unavailable(cached, "error", cached.get("error") or "上次规划未完成", route_verified)
+            return _current_map_preview(project_dir, config, route_verified, "error",
+                                        cached.get("error") or "上次规划未完成")
         try:
             signature, _, _ = _inputs(project_dir, config)
         except (OSError, ValueError, UnicodeError) as exc:
-            return _unavailable(cached, "stale", "校准或道路来源不可读取，请重新规划：%s" % exc, route_verified)
+            return _current_map_preview(project_dir, config, route_verified, "stale",
+                                        "校准或道路来源不可读取，请重新规划：%s" % exc)
         if cached.get("signature") != signature:
-            return _unavailable(cached, "stale", "校准、道路文件或规划算法已变化，请重新规划完整路线", route_verified)
+            return _current_map_preview(project_dir, config, route_verified, "stale",
+                                        "校准、道路文件或规划算法已变化，请重新规划完整路线")
         if cached["status"] == "error":
             return _unavailable(cached, "error", cached.get("error") or "上次道路规划失败", route_verified)
         if cached.get("available") is not True or _basic_plan(cached.get("plan"), config) != cached.get("plan_sha256"):
@@ -294,9 +317,10 @@ def read_road_plan(project_dir, config, route_verified=False):
         # settings in the response without rewriting cached plan provenance.
         return dict(cached, config=dict(config), route_verified=route_verified is True)
     except FileNotFoundError:
-        return result
+        return _current_map_preview(project_dir, config, route_verified)
     except (OSError, ValueError, TypeError, KeyError, UnicodeError, RecursionError) as exc:
-        return _empty(config, route_verified, "error", "道路规划缓存无法确认：%s" % exc)
+        return _current_map_preview(project_dir, config, route_verified, "error",
+                                    "道路规划缓存无法确认：%s" % exc)
 
 
 def build_road_plan(project_dir, config, route_verified=False):

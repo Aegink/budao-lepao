@@ -202,11 +202,12 @@ class GeometryAndExecutionCadenceTests(unittest.TestCase):
             prepared().save(project / "route.json")
             (project / "roads.json").write_text(json.dumps(network()), encoding="utf-8")
             config = dict(default_config(), route_path="route.json", road_path="roads.json", cps=1, km=.1)
+            state = ConsoleState(project)
+            state.save_config(config)
             planned = build_road_plan(project, config)
             self.assertTrue(planned["available"], planned["error"])
             cache = project / ".webui" / "road-plan.json"
             original = cache.read_bytes()
-            state = ConsoleState(project)
             for cadence in (130, None):
                 current = dict(config, cadence_spm=cadence)
                 state.save_config(current)

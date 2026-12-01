@@ -333,6 +333,54 @@ class RoadApiTests(unittest.TestCase):
         self.assertEqual(self.run_request()[0], 400)
         self.assertEqual(self.factory.children, [])
 
+    def test_map_import_selection_updates_preview_and_discards_old_plan(self):
+        self.plan()
+        before = dict(self.state.config)
+        catalog = self.request("GET", "/api/maps")[1]
+        self.assertIn("data/roads.geojson", [item["path"] for item in catalog["maps"]])
+        draft = json.loads(self.network_path.read_text(encoding="utf-8"))
+        draft["properties"].update(name="合成草稿地图", reviewed=False, coordinate_system="WGS-84")
+        invalid_crs = json.dumps(dict(draft, crs=[]))
+        (self.network_path.parent / "bad-crs.geojson").write_text(invalid_crs, encoding="utf-8")
+        self.assertEqual(self.request("GET", "/api/maps")[1], catalog)
+        request = {"filename": "合成草稿地图.geojson", "text": "\ufeff" + "\n" * 35000 + json.dumps(draft)}
+        self.assertEqual(self.request("POST", "/api/maps", request, authorized=False)[0], 403)
+        self.assertEqual(self.request("POST", "/api/maps", dict(request, text=invalid_crs))[0], 400)
+        invalid = dict(draft, properties=dict(draft["properties"], coordinate_system="image_pixels"))
+        self.assertEqual(self.request("POST", "/api/maps", dict(request, text=json.dumps(invalid)))[0], 400)
+        status, response = self.request("POST", "/api/maps", request)
+        self.assertEqual(status, 200, response)
+        imported = response["imported"]
+        self.assertTrue(imported["path"].startswith(".webui/maps/"))
+        self.assertFalse(imported["reviewed"])
+        self.assertEqual(response["selected"], before["road_path"])
+        self.assertEqual(self.state.config, before)
+        self.assertEqual(self.request("POST", "/api/maps", request)[1]["imported"]["path"], imported["path"])
+        self.assertEqual(self.request("POST", "/api/maps/select", {"path": "../not-in-catalog.geojson"})[0], 400)
+
+        status, switched = self.request("POST", "/api/maps/select", {"path": imported["path"]})
+        self.assertEqual(status, 200, switched)
+        self.assertEqual(self.state.config, dict(before, road_path=imported["path"]))
+        preview = switched["road_plan"]
+        self.assertIsNone(preview["plan"])
+        self.assertFalse(preview["source"]["reviewed"])
+        self.assertEqual(preview["map"]["properties"]["name"], "合成草稿地图")
+        status, bootstrap = self.request("GET", "/api/bootstrap")
+        self.assertEqual(status, 200)
+        self.assertEqual(bootstrap["map_library"]["selected"], imported["path"])
+        self.assertEqual(bootstrap["road_plan"]["map"], preview["map"])
+        _, rejected = self.request("POST", "/api/road-plan", {"config": self.state.config})
+        self.assertFalse(rejected["available"])
+        self.assertIn("待核对", rejected["error"])
+        status, original = self.request("POST", "/api/maps/select", {"path": before["road_path"]})
+        self.assertEqual(status, 200, original)
+        self.assertIsNone(original["road_plan"]["plan"])
+        self.plan()
+        for road_path in (imported["path"], before["road_path"]):
+            self.assertEqual(self.request("POST", "/api/config", {"config": {"road_path": road_path}})[0], 200)
+        self.assertIsNone(self.request("GET", "/api/road-plan")[1]["plan"])
+        self.assertEqual(self.factory.children, [])
+
     def test_zero_checkpoint_mode_still_requires_both_calibration_and_a_current_plan(self):
         config = dict(self.state.config, cps=0, mandatory_cps=0)
         certificate = self.directory / ".webui" / "route-calibrations.json"

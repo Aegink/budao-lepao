@@ -536,6 +536,8 @@ def _load_network(path, origin):
     if not isinstance(data, dict) or data.get("type") != "FeatureCollection":
         raise ValueError("road network must be a GeoJSON FeatureCollection")
     metadata = data.get("properties")
+    if isinstance(metadata, dict) and metadata.get("reviewed") is False:
+        raise ValueError("地图待核对（reviewed=false），可以预览，核对后才能规划路线。")
     if (not isinstance(metadata, dict) or metadata.get("reviewed") is not True
             or any(not isinstance(metadata.get(key), str) or not metadata[key].strip()
                    for key in ("source", "attribution", "provenance"))):

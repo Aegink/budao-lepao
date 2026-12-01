@@ -28,6 +28,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 import uuid
 import webbrowser
 
+from web_maps import MAX_MAP_BYTES, import_map, list_maps
 from web_schedules import ScheduleStore
 
 
@@ -40,7 +41,7 @@ BUILD_FILES = tuple(sorted((
     "app_profiles.py", "campus_run.py", "campus_run_sim.py", "campus_state.py",
     "screen_state.py", "sports_world.py", "sports_world_follow.py",
     "sports_world_prepare.py", "sports_world_route.py", "sports_world_vision.py",
-    "web_console.py", "web_launcher.py", "campus_road_planner.py", "web_road_plans.py", "web_schedules.py",
+    "web_console.py", "web_launcher.py", "campus_road_planner.py", "web_road_plans.py", "web_schedules.py", "web_maps.py",
     "project_info.py", "project_updates.py", "data/campus-example.geojson", "lepao/__init__.py", "lepao/autolink.py",
     "lepao/geo.py", "lepao/location_guard.py", "lepao/mumu.py", "lepao/routes.py",
     "lepao/sensors.py", "lepao/sensor_injection.py", "lepao/sim.py", "lepao/startup_location.py", "lepao/track.py",
@@ -51,6 +52,7 @@ BUILD_FILES = tuple(sorted((
 )))
 CONSOLE_STATE_PREFIX = "@console-state "
 MAX_JSON_BYTES = 32 * 1024
+MAX_MAP_REQUEST_BYTES = 2 * MAX_MAP_BYTES + 4096
 MAX_REPORT_BYTES = 512 * 1024
 LOCAL_ZONE = timezone(timedelta(hours=8))
 ACTIONS = frozenset(("run", "check", "read-state", "prepare-route", "offline", "sensor-test"))
@@ -547,6 +549,9 @@ class ConsoleState:
             if self.planning:
                 raise ConsoleError("正在规划路线，请等待完成后再修改参数", 409)
             config = validate_config(value, self.config)
+            if config["road_path"] != self.config["road_path"]:
+                from web_road_plans import clear_road_plan
+                clear_road_plan(self.project_dir)
             self.runtime_dir.mkdir(parents=True, exist_ok=True)
             temporary = self.config_path.with_suffix(".tmp")
             temporary.write_text(json.dumps(config, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
@@ -660,7 +665,37 @@ class ConsoleState:
                 "update": get_update_status(),
                 "status": status, "route": status["route"], "road_plan": status["road_plan"],
                 "offline_report": status["offline_report"], "schedules": status["schedules"],
-                "schedule_error": status["schedule_error"]}
+                "schedule_error": status["schedule_error"], "map_library": self.map_library()}
+
+    def map_library(self):
+        with self.lock:
+            selected = self.config["road_path"]
+        return {"ok": True, "selected": selected, "maps": list_maps(self.project_dir, selected)}
+
+    def import_campus_map(self, filename, text):
+        try:
+            with self.lock:
+                self._require_open()
+                imported = import_map(self.project_dir, filename, text)
+                return {**self.map_library(), "imported": imported}
+        except ConsoleError:
+            raise
+        except ValueError as exc:
+            raise ConsoleError(str(exc)) from exc
+        except OSError as exc:
+            raise ConsoleError(f"无法在本机保存地图：{exc}", 500) from exc
+
+    def select_campus_map(self, path):
+        with self.lock:
+            self._require_open()
+            if self.planning or (self.job is not None and self.job.status in ("running", "stopping")):
+                raise ConsoleError("等当前任务结束后再切换地图。", 409)
+            library = self.map_library()
+            if not isinstance(path, str) or not any(item["path"] == path for item in library["maps"]):
+                raise ConsoleError("请选择地图库中现有的地图。")
+            if path != library["selected"]:
+                self.save_config({"road_path": path})
+            return {**library, "selected": path, "road_plan": self.road_plan_snapshot()}
 
     def _schedule_snapshot(self):
         try:
@@ -1061,6 +1096,8 @@ class ConsoleHandler(BaseHTTPRequestHandler):
                 return self._json(self.state.snapshot(after))
             if path == "/api/road-plan":
                 return self._json(self.state.road_plan_snapshot())
+            if path == "/api/maps":
+                return self._json(self.state.map_library())
             assets = {"/": "index.html", "/index.html": "index.html", "/style.css": "style.css", "/app.js": "app.js",
                       "/webui/index.html": "index.html", "/webui/style.css": "style.css", "/webui/app.js": "app.js"}
             if path not in assets:
@@ -1082,18 +1119,18 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         except Exception as exc:
             self._json({"error": "读取控制台数据失败：" + str(exc)}, 500)
 
-    def _body(self):
+    def _body(self, limit=MAX_JSON_BYTES):
         if self.headers.get("Content-Type", "").split(";", 1)[0].strip() != "application/json":
             raise ConsoleError("请求必须使用 application/json", 415)
         try:
             length = int(self.headers.get("Content-Length", ""))
         except ValueError:
             raise ConsoleError("请求缺少有效 Content-Length", 411) from None
-        if not 0 < length <= MAX_JSON_BYTES or self.headers.get("Transfer-Encoding"):
+        if not 0 < length <= limit or self.headers.get("Transfer-Encoding"):
             raise ConsoleError("请求正文过大或格式无效", 413)
         try:
             data = json.loads(self.rfile.read(length))
-        except (ValueError, UnicodeDecodeError):
+        except (ValueError, UnicodeDecodeError, RecursionError):
             raise ConsoleError("JSON 请求无效") from None
         if not isinstance(data, dict):
             raise ConsoleError("请求正文必须为对象")
@@ -1104,9 +1141,9 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             # Consume the bounded request body before rejecting authorization.
             # Closing with unread bytes can reset a Windows TCP connection and
             # discard the useful 403 response. No action runs before auth.
-            data = self._body()
-            self._authorize()
             path = urlsplit(self.path).path
+            data = self._body(MAX_MAP_REQUEST_BYTES if path == "/api/maps" else MAX_JSON_BYTES)
+            self._authorize()
             if path != "/api/shutdown":
                 with self.state.lock:
                     self.state._require_open()
@@ -1115,6 +1152,14 @@ class ConsoleHandler(BaseHTTPRequestHandler):
                     raise ConsoleError("保存请求仅接受 config")
                 config = self.state.save_config(data["config"])
                 return self._json({"ok": True, "config": config, **self.state.cadence_response(config)})
+            if path in ("/api/maps", "/api/maps/select"):
+                if not self.headers.get("Origin"):
+                    raise ConsoleError("地图操作需要本机控制台 Origin", 403)
+                if path == "/api/maps" and set(data) == {"filename", "text"}:
+                    return self._json(self.state.import_campus_map(data["filename"], data["text"]))
+                if path == "/api/maps/select" and set(data) == {"path"}:
+                    return self._json(self.state.select_campus_map(data["path"]))
+                raise ConsoleError("地图请求格式无效")
             if path == "/api/schedules":
                 if not self.headers.get("Origin"):
                     raise ConsoleError("定时任务需要本机控制台 Origin", 403)

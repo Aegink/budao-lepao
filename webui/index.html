@@ -71,6 +71,13 @@
     </section>
 
     <section class="panel road-plan-panel" id="road-plan-panel" aria-labelledby="road-plan-title">
+      <div class="map-library" aria-labelledby="map-library-title">
+        <div class="map-library-heading"><h3 id="map-library-title">校园地图库</h3><span class="subtle-badge" id="map-current-review">等待读取</span></div>
+        <div class="map-library-toolbar"><label class="field map-library-field"><span>选择地图后，点击切换</span><select id="map-library-select" aria-describedby="map-library-message" disabled><option value="">正在读取地图库…</option></select></label><button class="button compact-button map-select-button" id="map-select-button" type="button" disabled>切换地图</button><button class="button compact-button" id="map-refresh-button" type="button" disabled>刷新列表</button><button class="button compact-button" id="map-import-button" type="button" disabled>导入 GeoJSON</button><input id="map-file-input" type="file" accept=".geojson,.json,application/geo+json,application/json" aria-label="选择本机 GeoJSON 地图文件" hidden></div>
+        <div class="map-library-current"><span>当前道路文件</span><strong id="map-current-name">等待读取</strong><code id="map-current-path">—</code></div>
+        <p class="map-library-message" id="map-library-message" role="status">正在读取本机地图库。</p>
+        <p class="map-library-note">UTF-8 GeoJSON，每个文件不超过 1 MiB。导入只保存在本机，不会自动核对或切换；草稿只可预览。切换后须重新规划，也可在高级设置中手填道路文件路径。</p>
+      </div>
       <div class="panel-header road-plan-header">
         <div><h2 id="road-plan-title">校园完整路线 <span class="subtle-badge" id="road-plan-status">尚未规划</span></h2><p id="road-plan-description">显示避障通行路线的打卡段、补里程段与备用延长路线；不是 App 已跑轨迹。</p></div>
         <button class="button plan-button" id="plan-road-button" type="button" disabled><svg class="icon"><use href="#i-route"/></svg>规划完整路线</button>

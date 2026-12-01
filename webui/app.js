@@ -7,6 +7,7 @@
   Object.assign(state, { manualPoints: [], manualHistory: [], manualEditing: false, manualSelected: null, manualDirty: false, manualListSignature: "", roadProjection: null, suppressMapClick: false, capabilities: null, view: "console" });
   Object.assign(state, { projectVersion: "等待后端版本", update: null, updateChecking: false, updateAutoRequested: false, updateError: false, updateAttemptedAt: null });
   Object.assign(state, { schedules: null, scheduleChecked: false, schedulePending: false, scheduleError: null, scheduleRequestError: "", scheduleSignature: "" });
+  Object.assign(state, { mapLibrary: null, mapLibraryChecked: false, mapPending: false, mapSwitching: false, mapBusyKind: "", mapError: "", mapEpoch: 0 });
   const activeStates = new Set(["running", "starting", "stopping"]);
   const actions = { run: "路线运行", check: "环境自检", "read-state": "状态读取", "prepare-route": "路线校准", offline: "离线验证", "sensor-test": "传感器自检" };
   const scenarioNames = { "normal_read_1.65s": "正常读取 · 1.65 秒", "slow_read_3s": "慢读取 · 3 秒", "late_takeover_60s": "延后接管 · 60 秒", "gps_bias_1.3m_lag_1s": "GPS 偏差与滞后", "missing_6s_recovery": "短暂失读后恢复", prolonged_missing: "持续失读时停止", pause_10s_resume: "暂停 10 秒后恢复", app_withholds_checkpoint: "未确认打卡时停止" };
@@ -134,7 +135,7 @@
     const canManage = state.connected && Boolean(state.token) && supported && !state.scheduleError && !state.schedulePending;
     $("schedule-time").disabled = !canManage;
     $("schedule-action").disabled = !canManage;
-    $("schedule-add-button").disabled = !canManage || state.pending || state.planning || state.manualEditing;
+    $("schedule-add-button").disabled = !canManage || state.pending || state.planning || state.manualEditing || state.mapPending;
     $("schedule-add-button").title = state.manualEditing ? "请先结束地图打点，再保存定时任务的参数快照" : "保存当前表单参数，按电脑本地时间每日触发";
     $("schedule-add-button").lastChild.textContent = state.schedulePending ? "正在保存…" : "添加每日任务";
     for (const button of $("schedule-list").querySelectorAll(".schedule-row-action")) button.disabled = !canManage;
@@ -194,6 +195,118 @@
     } catch (error) {
       state.scheduleRequestError = error.message; showToast(error.message, "error");
     } finally { state.schedulePending = false; updateScheduleControls(); }
+  }
+  const normalizedMapPath = (value) => String(value || "").trim().replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
+  function mapEntryFor(path) {
+    return state.mapLibrary?.maps.find((entry) => normalizedMapPath(entry.path) === normalizedMapPath(path)) || null;
+  }
+  function currentMapIsDraft() {
+    const path = $("road_path").value;
+    const entry = mapEntryFor(path);
+    if (entry) return entry.reviewed !== true;
+    const payload = state.roadPlan, metadata = payload?.plan?.source_metadata || payload?.source;
+    return normalizedMapPath(payload?.config?.road_path) === normalizedMapPath(path) && metadata && typeof metadata === "object" && metadata.reviewed === false;
+  }
+  function mapLibraryUnlocked() {
+    return state.connected && Boolean(state.token) && Array.isArray(state.mapLibrary?.maps) && !state.mapPending && !state.pending && !state.planning && !isBusy() && !state.manualEditing;
+  }
+  function updateMapLibraryControls() {
+    const supported = Array.isArray(state.mapLibrary?.maps), unlocked = mapLibraryUnlocked();
+    const current = mapEntryFor($("road_path").value), choice = mapEntryFor($("map-library-select").value);
+    $("map-library-select").disabled = !unlocked;
+    $("map-import-button").disabled = !unlocked;
+    $("map-refresh-button").disabled = !unlocked;
+    $("map-select-button").disabled = !unlocked || !choice;
+    $("map-select-button").textContent = state.mapSwitching ? "正在切换…" : "切换地图";
+    $("map-import-button").textContent = state.mapBusyKind === "import" ? "正在导入…" : "导入 GeoJSON";
+    $("map-refresh-button").textContent = state.mapBusyKind === "refresh" ? "正在刷新…" : "刷新列表";
+    $("road_path").disabled = state.mapPending;
+    $("map-current-name").textContent = current?.name || ($("road_path").value.trim() ? "自定义路径" : "尚未选择地图");
+    $("map-current-path").textContent = $("road_path").value.trim() || "—";
+    const draft = currentMapIsDraft();
+    $("map-current-review").textContent = draft ? "草稿只预览" : current?.reviewed === true ? "已核对可规划" : "核对状态待确认";
+    $("map-current-review").className = `subtle-badge ${draft ? "dirty" : current?.reviewed === true ? "locked" : ""}`;
+    let message;
+    if (!supported) message = state.mapLibraryChecked ? "后台尚不支持地图库，请重新运行 start_webui.bat 并刷新。高级设置中的道路文件路径仍可手动填写。" : "正在读取本机地图库。";
+    else if (state.mapError) message = state.mapError;
+    else if (state.mapPending) message = state.mapSwitching ? "正在切换当前道路文件并读取新地图背景；不会启动任务或操作设备。" : state.mapBusyKind === "import" ? "正在把所选 GeoJSON 保存到本机地图库，不会自动切换地图。" : "正在刷新本机地图列表，当前参数保留。";
+    else if (state.manualEditing) message = "请先结束手动打点，再导入或切换地图；已有草稿点会保留。";
+    else if (choice && normalizedMapPath(choice.path) !== normalizedMapPath($("road_path").value)) message = `待切换：${choice.name || choice.path} · ${choice.reviewed === true ? "已核对可规划" : "草稿只预览"}。点击“切换地图”才会保存道路文件选择。`;
+    else if (draft) message = "当前地图尚未核对，只显示道路与障碍，不能规划或运行；请核对数据后重新导入已核对文件。";
+    else message = current ? "当前地图已标为核对完成；校准点位并重新规划后，才可运行路线。" : "当前使用高级设置中的道路文件路径；刷新列表不会改动该输入。";
+    $("map-library-message").textContent = message;
+    $("map-library-message").className = `map-library-message${state.mapError ? " error" : ""}`;
+  }
+  function renderMapLibrary(payload, preferredPath) {
+    if (payload && Array.isArray(payload.maps)) {
+      const previous = $("map-library-select").value;
+      const maps = payload.maps.filter((entry) => entry && typeof entry.path === "string" && typeof entry.name === "string");
+      state.mapLibrary = { maps, selected: typeof payload.selected === "string" ? payload.selected : "" };
+      const candidates = [preferredPath, previous, $("road_path").value, state.mapLibrary.selected];
+      const choice = candidates.map((path) => maps.find((entry) => normalizedMapPath(entry.path) === normalizedMapPath(path))).find(Boolean);
+      const options = maps.map((entry) => {
+        const option = document.createElement("option"); option.value = entry.path;
+        const source = { example: "示例", local: "本地", imported: "已导入" }[entry.source] || "本地";
+        option.textContent = `${entry.name} · ${entry.reviewed === true ? "已核对" : "草稿"} · ${source}`;
+        return option;
+      });
+      if (!options.length) { const option = document.createElement("option"); option.value = ""; option.textContent = "地图库暂无地图，请导入 GeoJSON"; options.push(option); }
+      $("map-library-select").replaceChildren(...options);
+      $("map-library-select").value = choice?.path || maps[0]?.path || "";
+      state.roadSignature = "";
+    }
+    updateMapLibraryControls();
+  }
+  async function refreshMapLibrary() {
+    if (!mapLibraryUnlocked()) return;
+    state.mapPending = true; state.mapBusyKind = "refresh"; state.mapError = ""; updateDisabled();
+    try {
+      const payload = await request("/api/maps");
+      if (!Array.isArray(payload.maps)) throw new Error("后台未返回有效地图列表，请刷新网页后重试。");
+      renderMapLibrary(payload);
+    } catch (error) { state.mapError = error.message; showToast(error.message, "error"); }
+    finally { state.mapPending = false; state.mapBusyKind = ""; renderRoadPlan(state.roadPlan); updateDisabled(); }
+  }
+  async function importMapFile(file) {
+    if (!file || !mapLibraryUnlocked()) return;
+    if (!Number.isFinite(file.size) || file.size <= 0 || file.size > 1024 * 1024) { showToast("请选择非空 UTF-8 GeoJSON 文件，每个文件不超过 1 MiB。", "error"); return; }
+    state.mapPending = true; state.mapBusyKind = "import"; state.mapError = ""; updateDisabled();
+    try {
+      let text;
+      try { text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()); }
+      catch (_) { throw new Error("无法按 UTF-8 读取这个文件，请另存为 UTF-8 GeoJSON 后重试。"); }
+      const payload = await request("/api/maps", "POST", { filename: file.name, text });
+      if (!Array.isArray(payload.maps) || !payload.imported?.path) throw new Error("导入结果未确认，请刷新地图库核对后再试。");
+      renderMapLibrary(payload, payload.imported.path);
+      showToast("地图已保存在本机并预选；点击“切换地图”后才会应用。", "success");
+    } catch (error) { state.mapError = error.message; showToast(error.message, "error"); }
+    finally { state.mapPending = false; state.mapBusyKind = ""; $("map-file-input").value = ""; renderRoadPlan(state.roadPlan); updateDisabled(); }
+  }
+  async function selectLibraryMap() {
+    const choice = mapEntryFor($("map-library-select").value);
+    if (!choice || !mapLibraryUnlocked()) return;
+    const previousPath = $("road_path").value;
+    state.mapPending = true; state.mapSwitching = true; state.mapBusyKind = "select"; state.mapError = ""; state.mapEpoch += 1;
+    updateDisabled(); renderRoadPlan(state.roadPlan, true);
+    try {
+      const payload = await request("/api/maps/select", "POST", { path: choice.path });
+      if (!Array.isArray(payload.maps) || typeof payload.selected !== "string" || !payload.road_plan || typeof payload.road_plan !== "object") throw new Error("切换结果未确认，请刷新地图库并核对当前道路文件。");
+      if (state.config) state.config = { ...state.config, road_path: payload.selected };
+      if ($("road_path").value === previousPath) $("road_path").value = payload.selected;
+      else state.dirty = true;
+      renderMapLibrary(payload, payload.selected);
+      state.roadPlan = payload.road_plan;
+      state.roadCamera = { zoom: 1, x: 0, y: 0 };
+      updateForm(false);
+      showToast("道路文件已切换；其他参数与手动草稿保留，请核对新地图并重新规划。", "success");
+    } catch (error) {
+      state.mapError = error.message;
+      if (state.roadPlan) state.roadPlan = { ...state.roadPlan, available: false, status: "stale", plan: null };
+      showToast(error.message, "error");
+    } finally {
+      state.mapPending = false; state.mapSwitching = false; state.mapBusyKind = ""; state.mapEpoch += 1;
+      renderRoadPlan(state.roadPlan, true); updateDisabled();
+    }
   }
   function setConnected(connected) {
     state.connected = connected;
@@ -348,24 +461,26 @@
     $("cadence_spm").disabled = !enabled || busy || $("cadence_mode").value !== "custom";
     $("update-check-button").disabled = !state.connected || !state.token || state.updateChecking;
     const routeRequired = $("app").value === "sports-world";
+    const draftMap = routeRequired && currentMapIsDraft();
     const routeBlocked = routeRequired && !routeView().usable;
     const planBlocked = routeRequired && !roadPlanView().usable;
-    $("start-button").disabled = !enabled || busy || routeBlocked || planBlocked;
-    $("start-button").title = routeBlocked ? "需要成功校准且与当前实例一致的起点和点位" : planBlocked ? "请按当前参数规划完整路线后再启动" : "启动所选运行任务";
-    $("plan-road-button").disabled = !enabled || busy || !routeRequired || routeBlocked;
+    $("start-button").disabled = !enabled || busy || state.mapPending || routeBlocked || planBlocked;
+    $("start-button").title = draftMap ? "当前地图为待核对草稿，只可预览，不能规划或运行" : routeBlocked ? "需要成功校准且与当前实例一致的起点和点位" : planBlocked ? "请按当前参数规划完整路线后再启动" : "启动所选运行任务";
+    $("plan-road-button").disabled = !enabled || busy || state.mapPending || !routeRequired || routeBlocked || draftMap;
     if (state.manualEditing) $("plan-road-button").disabled = true;
-    $("plan-road-button").title = state.manualEditing ? "请先结束打点，再显式规划完整路线" : routeBlocked ? "请先完成当前实例的点位校准" : "仅在本机计算完整路线，不控制设备";
+    $("plan-road-button").title = draftMap ? "地图待核对，只可预览；请核对数据后重新导入已核对文件" : state.manualEditing ? "请先结束打点，再显式规划完整路线" : routeBlocked ? "请先完成当前实例的点位校准" : "仅在本机计算完整路线，不控制设备";
     $("plan-road-button").lastChild.textContent = state.planning ? "正在规划…" : "规划完整路线";
     $("stop-button").disabled = !enabled || !busy || state.job.status === "stopping";
-    $("save-button").disabled = !enabled || busy;
+    $("save-button").disabled = !enabled || busy || state.mapPending;
     for (const button of document.querySelectorAll("[data-action]")) {
       const sports = $("app").value === "sports-world";
       const offlineBlocked = button.dataset.action === "offline" && sports && planBlocked;
-      button.disabled = !enabled || busy || offlineBlocked || (button.dataset.action === "prepare-route" && !sports);
-      if (button.dataset.action === "sensor-test") { button.disabled = !enabled || busy || !sports; button.title = sports ? "仅非记录页测试8周期，不点击GO、不修改GPS、不创建或结束记录；恢复以日志证据为准" : "传感器自检目前仅适用于运动世界的已知非记录页"; }
+      button.disabled = !enabled || busy || state.mapPending || offlineBlocked || (button.dataset.action === "prepare-route" && !sports);
+      if (button.dataset.action === "sensor-test") { button.disabled = !enabled || busy || state.mapPending || !sports; button.title = sports ? "仅非记录页测试8周期，不点击GO、不修改GPS、不创建或结束记录；恢复以日志证据为准" : "传感器自检目前仅适用于运动世界的已知非记录页"; }
       if (button.dataset.action === "offline") button.title = offlineBlocked ? "请先校准并规划当前参数的完整路线，再执行道路离线验证" : sports ? "对当前完整道路计划运行离线场景，不控制设备" : "执行乐跑离线模拟，不控制设备";
     }
     renderManualEditor();
+    updateMapLibraryControls();
     const badge = $("config-badge");
     badge.textContent = busy ? "运行中锁定" : state.dirty ? "未保存更改" : "已保存";
     badge.className = `subtle-badge ${busy ? "locked" : state.dirty ? "dirty" : ""}`;
@@ -458,17 +573,20 @@
     const sameConfig = matchesCurrentConfig(payload?.config, ["cadence_spm", "sensor_mode"]);
     const path = payload?.plan?.path;
     const validPath = Array.isArray(path) && path.length >= 2 && path.every(validLatLon);
-    const usable = !state.planning && !state.manualDirty && !state.manualEditing && payload?.available === true && payload?.status === "ready" && payload?.route_verified === true && sameConfig && validPath && routeView().usable;
+    const draftMap = currentMapIsDraft();
+    const usable = !state.planning && !state.mapSwitching && !draftMap && !state.manualDirty && !state.manualEditing && payload?.available === true && payload?.status === "ready" && payload?.route_verified === true && sameConfig && validPath && routeView().usable;
     let status = payload?.status || "missing";
     if (payload && (!sameConfig || !routeView().usable || state.manualDirty || state.manualEditing) && status !== "missing") status = "stale";
     if (payload?.available && !validPath) status = "error";
     if (state.planning) status = "planning";
+    if (draftMap && !state.planning) status = "draft";
     const details = {
       ready: { badge: "计划可用", title: "完整路线已规划", message: "这是当前参数下的静态计划，不代表设备当前位置或 App 已跑轨迹。" },
       stale: { badge: "需要重新规划", title: "参数或校准已变化", message: "旧计划彩线已隐藏。请确认当前起点与参数，然后点击“规划完整路线”；重新规划前不能启动。" },
       error: { badge: "规划失败", title: "没有生成可用路线", message: payload?.error || "道路不连通或点位不可达。请核对本地道路与障碍数据，不会退回直线连接。" },
       missing: { badge: "尚未规划", title: routeView().usable ? "按当前参数规划完整路线" : "先校准点位，再规划完整路线", message: "仅点击“规划完整路线”时在本机计算；打开页面不会控制设备或请求在线地图。" },
       planning: { badge: "正在规划", title: "正在计算完整路线", message: "正在本机计算道路通行与补程路线，不控制设备。计算完成前，旧计划彩线保持隐藏。" },
+      draft: { badge: "草稿只预览", title: "当前地图尚未核对", message: "地图待核对，只可预览道路与障碍，不能规划或启动。请核对坐标、道路连通和校园边界后，重新导入已核对文件。" },
     };
     if (status === "ready" && !usable) status = "stale";
     return { usable, status, ...(details[status] || details.missing) };
@@ -486,7 +604,7 @@
     return Array.isArray(path) ? path.slice(1).reduce((sum, point, index) => sum + geographicDistance(path[index], point), 0) : 0;
   }
   function manualUnlocked() {
-    return state.connected && Boolean(state.token) && !state.pending && !state.planning && !isBusy() && $("app").value === "sports-world";
+    return state.connected && Boolean(state.token) && !state.pending && !state.planning && !state.mapPending && !isBusy() && $("app").value === "sports-world";
   }
   function renderManualEditor() {
     const unlocked = manualUnlocked(), selected = state.manualSelected;
@@ -564,7 +682,9 @@
     if (!world || !projection) return;
     const markers = svgNode("g", { id: "manual-waypoint-markers" });
     state.manualPoints.forEach((coordinate, index) => {
-      const [x, y] = projection.project(coordinate), group = svgNode("g", { class: `manual-waypoint-marker ${state.manualSelected === index ? "selected" : ""}`, tabindex: 0, role: "button", "aria-label": `手动草稿点 M${index + 1}，${coordinate.map((value) => value.toFixed(6)).join(", ")}；尚须显式规划` });
+      const [x, y] = projection.project(coordinate);
+      if (x < -24 || x > 984 || y < -24 || y > 624) return;
+      const group = svgNode("g", { class: `manual-waypoint-marker ${state.manualSelected === index ? "selected" : ""}`, tabindex: 0, role: "button", "aria-label": `手动草稿点 M${index + 1}，${coordinate.map((value) => value.toFixed(6)).join(", ")}；尚须显式规划` });
       group.append(svgNode("circle", { cx: x, cy: y, r: 23, class: "manual-marker-halo" }), svgNode("circle", { cx: x, cy: y, r: 13, fill: "#eff8fc", stroke: "#5294ae", "stroke-width": 2, "stroke-dasharray": "3 2" }), svgNode("text", { x, y: y + 3.8, fill: "#4c8ca6", "font-size": 10, "font-weight": 650, "text-anchor": "middle", "pointer-events": "none" }, `M${index + 1}`));
       group.addEventListener("click", () => { if (!state.suppressMapClick) selectManualPoint(index); }); group.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); selectManualPoint(index); } }); markers.append(group);
     });
@@ -603,6 +723,7 @@
     if (!force && signature === state.roadSignature) return;
     state.roadSignature = signature;
     const view = roadPlanView(payload), plan = payload?.plan || {}, config = currentConfig();
+    const backgroundMatches = !payload?.config?.road_path || normalizedMapPath(payload.config.road_path) === normalizedMapPath(config.road_path);
     $("road-plan-status").textContent = state.planning ? "正在规划" : view.badge;
     $("road-plan-status").className = `subtle-badge ${view.usable ? "locked" : view.status === "missing" ? "" : "dirty"}`;
     const warnings = view.usable && Array.isArray(plan.warnings) ? plan.warnings.filter((item) => typeof item === "string") : [];
@@ -611,7 +732,7 @@
     $("road-plan-alert").textContent = view.usable ? warnings.join("；") : view.message;
     $("road-map-empty-title").textContent = state.planning ? "正在计算完整路线" : view.title;
     $("road-map-empty-description").textContent = view.message;
-    $("road-map-selection").textContent = view.usable ? "选择编号点查看校准坐标与道路停留点。拖动查看，使用缩放按钮调整视野。" : "仅显示缓存的道路背景；没有启用任何旧计划彩线。图中数据不代表当前 GPS。";
+    $("road-map-selection").textContent = view.usable ? "选择编号点查看校准坐标与道路停留点。拖动查看，使用缩放按钮调整视野。" : backgroundMatches ? "仅显示当前地图背景；没有启用任何旧计划彩线。图中数据不代表当前 GPS。" : "预览对应另一道路文件，尚未应用当前输入路径；旧计划彩线未启用。";
     const setDistance = (id, value) => { $(id).textContent = view.usable && number(value) !== null ? `${Math.round(Number(value))} m` : "—"; };
     $("road-total-distance").replaceChildren(document.createTextNode(view.usable && number(plan.planned_distance_m) !== null ? (Number(plan.planned_distance_m) / 1000).toFixed(2) : "—"), Object.assign(document.createElement("small"), { textContent: "km" }));
     setDistance("road-checkpoint-distance", plan.checkpoint_distance_m);
@@ -652,7 +773,7 @@
     $("road-map-empty").hidden = hasMap;
     $("road-map-controls").hidden = !hasMap;
     $("road-map-caption").hidden = !hasMap;
-    $("road-map-caption").textContent = view.usable ? "校准起点 · 静态路线计划 · WGS-84" : "缓存道路背景 · 旧计划未启用";
+    $("road-map-caption").textContent = view.usable ? "校准起点 · 静态路线计划 · WGS-84" : backgroundMatches ? "当前地图背景 · 旧计划未启用" : "其他道路文件背景 · 当前路径待应用";
     if (!hasMap) { state.roadProjection = null; svg.setAttribute("hidden", ""); renderManualEditor(); return; }
     svg.removeAttribute("hidden");
     state.roadProjection = createRoadProjection(allCoordinates);
@@ -683,13 +804,14 @@
       const calibration = svgNode("g", { id: "road-calibration-markers" });
       state.route.points.forEach((point, index) => {
         const coordinate = pointCoordinate(point), [x, y] = project(coordinate), name = point.name || `校准点 ${index + 1}`;
+        if (x < -24 || x > 984 || y < -24 || y > 624) return;
         const group = svgNode("g", { class: "calibration-map-point", tabindex: 0, role: "button", "aria-label": `C${index + 1} ${name}${point.mandatory ? "，必经点" : ""}；打点中点击加入手动顺序` });
         group.append(svgNode("circle", { cx: x, cy: y, r: 17, fill: point.mandatory ? "#fff0d8" : "#eef3e5", stroke: point.mandatory ? "#ddb165" : "#aab997", "stroke-width": 1.5 }), svgNode("text", { x, y: y + 4, fill: point.mandatory ? "#b78636" : "#81946a", "font-size": 11, "text-anchor": "middle", "font-weight": 600 }, `C${index + 1}`));
         const activate = (event) => { if (event?.type === "click" && state.suppressMapClick) return; if (state.manualEditing) addManualPoint(coordinate); else $("road-map-selection").textContent = `C${index + 1} ${name}${point.mandatory ? " · 必经" : ""} · 校准坐标 ${coordinate.map((value) => value.toFixed(6)).join(", ")}；启用打点后可加入手动顺序。`; };
         group.addEventListener("click", activate); group.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); activate(); } }); calibration.append(group);
       });
       world.append(calibration);
-      if (!view.usable && validLatLon(state.route.origin)) {
+      if (!view.usable && validLatLon(state.route.origin) && project(state.route.origin).every((value, index) => value >= -24 && value <= (index === 0 ? 984 : 624))) {
         const [x, y] = project(state.route.origin);
         world.append(svgNode("circle", { cx: x, cy: y, r: 8, fill: "#536b47", stroke: "#fff", "stroke-width": 2 }), svgNode("text", { x, y: y + 25, fill: "#71845f", "font-size": 12, "text-anchor": "middle", stroke: "#f5f7f0", "stroke-width": 3, "paint-order": "stroke" }, "起 · 校准起点"));
       }
@@ -848,8 +970,9 @@
       }
     }
   }
-  function applySnapshot(snapshot) {
+  function applySnapshot(snapshot, options = {}) {
     if (!snapshot || typeof snapshot !== "object") return;
+    if (snapshot.map_library && !options.skipMapPreview) { state.mapLibraryChecked = true; renderMapLibrary(snapshot.map_library); }
     if ("schedules" in snapshot || "schedule_error" in snapshot) { state.scheduleChecked = true; renderSchedules(snapshot.schedules, snapshot.schedule_error); }
     if (snapshot.capabilities && typeof snapshot.capabilities === "object") state.capabilities = snapshot.capabilities;
     if (snapshot.update && typeof snapshot.update === "object") renderUpdate(snapshot.update);
@@ -858,7 +981,7 @@
     appendLogs(snapshot.logs);
     if (number(snapshot.cursor) !== null) state.cursor = Math.max(state.cursor, Number(snapshot.cursor));
     if ("route" in snapshot) renderRoute(snapshot.route);
-    if ("road_plan" in snapshot) renderRoadPlan(snapshot.road_plan);
+    if ("road_plan" in snapshot && !options.skipMapPreview) renderRoadPlan(snapshot.road_plan);
     if ("offline_report" in snapshot) renderReport(snapshot.offline_report);
     updateMetrics();
     updateForm(false);
@@ -869,6 +992,7 @@
     if (!["android-di", "shake"].includes(config.sensor_mode)) { showToast("请选择原 shake 方式或可选 Android DI 实验通道。", "error"); return false; }
     if (action === "sensor-test" && config.app !== "sports-world") { showToast("传感器自检仅适用于运动世界已知的非记录页。", "error"); return false; }
     if ($("cadence_mode").value === "custom" && (!Number.isInteger(config.cadence_spm) || config.cadence_spm < 45 || config.cadence_spm > 200)) { showToast("自定义步频须为 45 到 200 之间的整数步/分。", "error"); return false; }
+    if (["run", "road-plan", "offline"].includes(action) && config.app === "sports-world" && currentMapIsDraft()) { showToast("当前地图为待核对草稿，只可预览；请先核对数据，再导入已核对文件。", "error"); return false; }
     if (["run", "road-plan", "offline"].includes(action) && config.app === "sports-world" && state.manualEditing) { showToast("请先结束打点，再规划或验证路线。", "error"); return false; }
     if (["run", "road-plan", "offline"].includes(action) && config.app === "sports-world" && config.planning_method === "manual" && !config.manual_waypoints.length) { showToast("手动整条路线至少需要 1 个途经点，并须包含足够打卡点与必经点。", "error"); return false; }
     if ((config.start_lat === null) !== (config.start_lon === null)) { showToast("起始纬度和经度需要同时填写，或同时留空。", "error"); return false; }
@@ -881,7 +1005,7 @@
     return true;
   }
   async function startAction(action) {
-    if (!state.connected || state.pending || isBusy() || !validateForm(action)) return;
+    if (!state.connected || state.pending || state.mapPending || isBusy() || !validateForm(action)) return;
     state.pending = true; updateDisabled();
     try {
       const result = await request("/api/jobs", "POST", { action, config: currentConfig() });
@@ -896,7 +1020,8 @@
     if (state.polling && !force) return;
     if (!state.token) return bootstrap();
     state.polling = true;
-    try { const snapshot = await request(`/api/status?after=${encodeURIComponent(state.cursor)}`); setConnected(true); applySnapshot(snapshot); }
+    const mapEpoch = state.mapEpoch;
+    try { const snapshot = await request(`/api/status?after=${encodeURIComponent(state.cursor)}`); setConnected(true); applySnapshot(snapshot, { skipMapPreview: mapEpoch !== state.mapEpoch || state.mapSwitching }); }
     catch (_) { setConnected(false); }
     finally { state.polling = false; }
   }
@@ -923,12 +1048,21 @@
       state.scheduleChecked = true;
       if (!Array.isArray(payload.schedules) && !Array.isArray(payload.status?.schedules)) state.schedules = null;
       renderSchedules(payload.schedules, payload.schedule_error);
+      state.mapLibraryChecked = true;
+      if (!Array.isArray(payload.map_library?.maps)) state.mapLibrary = null;
+      renderMapLibrary(payload.map_library);
+      renderRoadPlan(state.roadPlan, true); updateDisabled();
       void autoCheckUpdates();
     } catch (_) { setConnected(false); }
     finally { state.polling = false; }
   }
 
   form.addEventListener("submit", (event) => event.preventDefault());
+  $("map-library-select").addEventListener("change", updateMapLibraryControls);
+  $("map-refresh-button").addEventListener("click", refreshMapLibrary);
+  $("map-import-button").addEventListener("click", () => { if (mapLibraryUnlocked()) $("map-file-input").click?.(); });
+  $("map-file-input").addEventListener("change", () => importMapFile($("map-file-input").files?.[0]));
+  $("map-select-button").addEventListener("click", selectLibraryMap);
   $("schedule-form").addEventListener("submit", (event) => {
     event.preventDefault();
     if ($("schedule-add-button").disabled || !$("schedule-form").reportValidity()) return;
@@ -949,7 +1083,7 @@
   $("app").addEventListener("change", () => { const sports = $("app").value === "sports-world"; $("cps").value = sports ? "3" : "2"; $("mandatory_cps").value = sports ? "1" : "0"; updateForm(); renderRoute(state.route, true); });
   $("cps").addEventListener("change", () => { updateForm(); renderRoute(state.route, true); });
   $("save-button").addEventListener("click", async () => {
-    if (!validateForm("save") || state.pending || isBusy()) return;
+    if (!validateForm("save") || state.pending || state.mapPending || isBusy()) return;
     state.pending = true; updateDisabled();
     try { const payload = await request("/api/config", "POST", { config: currentConfig() }); if (payload.capabilities && typeof payload.capabilities === "object") state.capabilities = payload.capabilities; fillConfig(payload.config || currentConfig()); showToast("参数已保存，下次启动时生效。", "success"); }
     catch (error) { showToast(error.message, "error"); }
@@ -958,7 +1092,7 @@
   $("start-button").addEventListener("click", () => startAction("run"));
   $("update-check-button").addEventListener("click", () => checkUpdates());
   $("plan-road-button").addEventListener("click", async () => {
-    if (!state.connected || state.pending || state.planning || isBusy() || !validateForm("road-plan")) return;
+    if (!state.connected || state.pending || state.planning || state.mapPending || isBusy() || !validateForm("road-plan")) return;
     const config = currentConfig();
     state.planning = true; updateDisabled(); renderRoadPlan(state.roadPlan, true);
     try {

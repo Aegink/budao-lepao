@@ -4,6 +4,7 @@ __pycache__/
 *$py.class
 *.pytest_cache/
 .venv/
+.python-runtime/
 .sports-world-route.json
 sports_world_live_*.txt
 .offline-reports/

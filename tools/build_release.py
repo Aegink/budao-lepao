@@ -37,7 +37,7 @@ PUBLIC_FILES = tuple(sorted((
     "app_profiles.py", "campus_road_planner.py", "campus_run.py", "campus_run_sim.py", "campus_state.py",
     "project_info.py", "project_updates.py", "screen_state.py", "sports_world.py", "sports_world_follow.py", "sports_world_prepare.py",
     "sports_world_route.py", "sports_world_vision.py", "web_console.py", "web_launcher.py", "web_road_plans.py",
-    "web_schedules.py",
+    "web_schedules.py", "web_maps.py",
     "install.bat", "start_webui.bat", "start_sports_world.bat",
     "lepao/__init__.py", "lepao/autolink.py", "lepao/geo.py", "lepao/location_guard.py", "lepao/mumu.py",
     "lepao/routes.py", "lepao/sensor_injection.py", "lepao/sensors.py", "lepao/sim.py",
@@ -45,7 +45,7 @@ PUBLIC_FILES = tuple(sorted((
     "webui/index.html", "webui/style.css", "webui/app.js", "data/README.md", "data/campus-example.geojson",
     "tools/offline_sports_world_check.py", "tools/offline_road_check.py", "tools/analyze_sensor_probe.py",
     "tools/sensor_observer.c", "tools/android_sensor_helper/SensorInjectionHelper.java",
-    "tools/build_sensor_helper.ps1", "tools/build_release.py",
+    "tools/build_sensor_helper.ps1", "tools/bootstrap_python.ps1", "tools/build_release.py",
     "tests/test_app_profiles.py", "tests/test_cadence_settings.py", "tests/test_campus_app_selection.py",
     "tests/test_campus_road_planner.py", "tests/test_cli_route_preflight.py", "tests/test_finish_dialog_reader.py",
     "tests/test_finish_pending_outcome.py", "tests/test_manual_console_workflow.py", "tests/test_map_preparation.py",
@@ -64,7 +64,7 @@ PUBLIC_FILES = tuple(sorted((
 )))
 
 FORBIDDEN_PARTS = frozenset((
-    ".git", ".venv", ".webui", ".runtime", ".offline-reports", ".release-staging", ".release-work",
+    ".git", ".venv", ".python-runtime", ".webui", ".runtime", ".offline-reports", ".release-staging", ".release-work",
     "dist", "assets", "__pycache__", "assistant", "mmkv_dump", "node_modules",
 ))
 FORBIDDEN_EXTENSIONS = frozenset((".apk", ".png", ".jpg", ".jpeg", ".xml", ".db", ".sqlite3", ".har", ".pcap", ".pcapng", ".pem", ".key", ".pfx", ".p12"))
